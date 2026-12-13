@@ -1,8 +1,8 @@
 @model (IReadOnlyList<StalePullRequest> Requests, int Days)
-<section class="panel repository-panel flag-panel" id="prs-antigos" aria-labelledby="stale-pr-title">
+<section class="panel repository-panel flag-panel analysis-section" id="prs-antigos" aria-labelledby="stale-pr-title">
     <div class="section-heading">
         <div>
-            <h2 id="stale-pr-title">PRs abertos há mais tempo</h2>
+            <h3 id="stale-pr-title">PRs abertos há mais tempo</h3>
             <p>PRs ainda ativos, criados no período selecionado e abertos há mais de @Model.Days @(Model.Days == 1 ? "dia" : "dias").</p>
         </div>
         <span class="meta">@IndexModel.Count(Model.Requests.Count) @(Model.Requests.Count == 1 ? "PR" : "PRs")</span>

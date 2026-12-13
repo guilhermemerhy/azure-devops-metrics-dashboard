@@ -22,6 +22,14 @@
         <p>Revise as demandas que já podem entrar na fila de remoção de flags e as que estão abertas sem item pai.</p>
     </section>
 
+    @if (Model.Error is null)
+    {
+        <nav class="section-nav" aria-label="Listas de Feature Flags">
+            <a href="#remocao">Fila de remoção <span class="meta">@IndexModel.Count(Model.Candidates.Count)</span></a>
+            <a href="#sem-pai">Demandas sem item pai <span class="meta">@IndexModel.Count(Model.OpenWithoutParent.Count)</span></a>
+        </nav>
+    }
+
     <section class="panel flags-rule" aria-labelledby="rule-title">
         <span class="filter-icon rule-mark" aria-hidden="true">✓</span>
         <div>
@@ -38,7 +46,7 @@
     }
     else
     {
-        <section class="panel repository-panel flag-panel" aria-labelledby="flag-queue-title">
+        <section class="panel repository-panel flag-panel" id="remocao" aria-labelledby="flag-queue-title">
             <div class="section-heading">
                 <div><h2 id="flag-queue-title">Lista de remoção de feature flags</h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
                 <span class="meta">@IndexModel.Count(Model.Candidates.Count) @(Model.Candidates.Count == 1 ? "candidata" : "candidatas")</span>
@@ -52,7 +60,7 @@
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Item pai</th>
-                            <th scope="col">Pai fechado em (UTC)</th><th scope="col">Tempo desde o fechamento</th></tr></thead>
+                            <th scope="col">Fechamento do pai (UTC)</th></tr></thead>
                         <tbody>
                         @foreach (var candidate in Model.Candidates)
                         {
@@ -79,8 +87,10 @@
                                         <span class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</span>
                                     }
                                 </td>
-                                <td><time datetime="@candidate.ParentClosedAt.ToString("O")">@candidate.ParentClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time></td>
-                                <td><span class="flag-age">@candidate.DaysSinceClosed dias</span></td>
+                                <td><div class="closure">
+                                    <time datetime="@candidate.ParentClosedAt.ToString("O")">@candidate.ParentClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time>
+                                    <span class="flag-age">Há @candidate.DaysSinceClosed dias</span>
+                                </div></td>
                             </tr>
                         }
                         </tbody>
@@ -88,7 +98,7 @@
                 </div>
             }
         </section>
-        <section class="panel repository-panel flag-panel" aria-labelledby="unparented-title">
+        <section class="panel repository-panel flag-panel" id="sem-pai" aria-labelledby="unparented-title">
             <div class="section-heading">
                 <div><h2 id="unparented-title">Demands abertas sem parent</h2><p>Demandas abertas que não têm vínculo com um item pai.</p></div>
                 <span class="meta">@IndexModel.Count(Model.OpenWithoutParent.Count) @(Model.OpenWithoutParent.Count == 1 ? "demanda" : "demandas")</span>

@@ -21,8 +21,7 @@
             ("clock", "Tempo médio em aberto", IndexModel.Duration(metrics.Totals.AverageOpenHours, "h"), "PRs fechados no período"),
             ("lines", "Linhas alteradas por PR", IndexModel.Duration(metrics.Totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
             ("build", "Duração média de build", IndexModel.Duration(metrics.Totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
-            ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys YAML bem-sucedidos"),
-            ("clock", "PR Pickup Time", IndexModel.Duration(metrics.Totals.AveragePickupHours, "h"), "Média até a primeira interação · PRs mesclados")
+            ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys YAML bem-sucedidos")
         };
     var chartData = metrics is null ? null : JsonSerializer.Serialize(new
     {
@@ -54,22 +53,17 @@
 <partial name="_Topbar" model="navigation" />
 
 <main class="shell">
-    <section class="intro dashboard-intro" aria-labelledby="page-title">
-        <div>
+    <section class="intro" aria-labelledby="page-title">
         <p class="eyebrow"><span></span> OBSERVABILIDADE DE ENGENHARIA</p>
         <h1 id="page-title">Métricas de engenharia</h1>
         <p>Acompanhe pull requests, atividade dos repositórios, builds e deploys do Azure DevOps.</p>
-        </div>
-        @if (metrics is not null)
-        {
-            <a class="goal-shortcut" href="#metas-pr">Ver metas de PR ↓</a>
-        }
     </section>
 
+    <div class="analysis-toolbar">
     <section class="panel filters" aria-labelledby="filters-title">
         <div class="filters-heading">
             <span class="filter-icon"><svg class="icon"><use href="#icon-filter"/></svg></span>
-            <div><h2 id="filters-title">Filtros</h2><p>Defina o período e os repositórios da análise.</p></div>
+            <h2 id="filters-title">Filtros</h2>
         </div>
         <form method="get" class="filter-form">
             <label>Data inicial <input type="date" name="Inicio" required min="1900-01-01" max="@IndexModel.InputDate(Model.Today)" value="@Model.Inicio" /></label>
@@ -104,6 +98,17 @@
             <button type="submit">Aplicar filtros <span aria-hidden="true">→</span></button>
         </form>
     </section>
+    @if (metrics is not null)
+    {
+        <nav class="section-nav" aria-label="Seções do dashboard">
+            <a href="#visao-geral">Visão geral</a>
+            <a href="#dora">DORA</a>
+            <a href="#tendencias">Tendências</a>
+            <a href="#metas-pr">Fluxo de PR</a>
+            <a href="#repositorios">Repositórios</a>
+        </nav>
+    }
+    </div>
 
     @if (Model.Error is { } error)
     {
@@ -112,7 +117,7 @@
 
     @if (metrics is not null)
     {
-        <section class="overview" aria-labelledby="overview-title">
+        <section class="overview analysis-section" id="visao-geral" aria-labelledby="overview-title">
             <div class="section-heading">
                 <div><h2 id="overview-title">Visão geral</h2><p>Totais e médias no período selecionado.</p></div>
                 <span class="meta"><svg class="icon"><use href="#icon-repo"/></svg> @IndexModel.Count(metrics.Repositories.Count) @(metrics.Repositories.Count == 1 ? "repositório" : "repositórios")</span>
@@ -141,24 +146,30 @@
 
         <partial name="_DoraMetrics" model="metrics" />
 
-        <section class="charts" aria-label="Gráficos">
+        <section class="charts analysis-section" id="tendencias" aria-label="Gráficos">
             <article class="panel chart-panel">
                 <div class="chart-heading">
                     <div><h2>Tendência no período</h2><p>Evolução das métricas ao longo do tempo.</p></div>
                     <select id="trend-metric" aria-label="Métrica da tendência">
+                        <optgroup label="Fluxo de PR">
                         <option value="opened">PRs abertos</option>
                         <option value="completed">PRs completados</option>
                         <option value="averageOpenHours">Tempo médio em aberto</option>
                         <option value="averageLinesChanged">Média de linhas alteradas por PR</option>
+                        <option value="averagePickupHours">PR Pickup Time · média</option>
+                        </optgroup>
+                        <optgroup label="Builds e atividade">
                         <option value="pushes">Pushes</option>
                         <option value="averageBuildMinutes">Duração média de build</option>
+                        </optgroup>
+                        <optgroup label="Produção e DORA">
                         <option value="deployments" disabled="@(!Model.ProductionAvailable)">Deploys em PRD</option>
                         <option value="medianLeadTimeHours" disabled="@(!Model.ProductionAvailable)">Lead time DORA · mediana</option>
                         <option value="averageLeadTimeHours" disabled="@(!Model.ProductionAvailable)">Lead time DORA · média</option>
                         <option value="deploymentsPerDay" disabled="@(!Model.ProductionAvailable)">Frequência de deploy · por dia</option>
                         <option value="changeFailureRate" disabled="@(!Model.ProductionAvailable)">Taxa de falha de mudanças</option>
                         <option value="recoveryHours" disabled="@(!Model.ProductionAvailable)">Tempo de recuperação (MTTR)</option>
-                        <option value="averagePickupHours">PR Pickup Time · média</option>
+                        </optgroup>
                     </select>
                 </div>
                 <div class="chart-canvas" id="trend-region"><canvas id="trend-chart" role="img" aria-label="Tendência de PRs abertos"></canvas></div>
@@ -178,12 +189,21 @@
             </article>
         </section>
 
-        <partial name="_PullRequestGoals" model="Model.Goals" />
-        <partial name="_StalePullRequests" model="(Model.StaleRequests, Model.StaleDays)" />
-
-        <section class="panel repository-panel" aria-labelledby="repository-title">
+        <section class="flow-section analysis-section" id="metas-pr" aria-labelledby="flow-title">
             <div class="section-heading">
-                <div><h2 id="repository-title">Por repositório</h2><p>Compare os indicadores de cada repositório.</p></div>
+                <div>
+                    <h2 id="flow-title">Fluxo de PR</h2>
+                    <p>Acompanhe as metas dos PRs mesclados e os que continuam abertos.</p>
+                </div>
+                <a class="section-shortcut" href="#prs-antigos">Ver PRs antigos ↓</a>
+            </div>
+            <partial name="_PullRequestGoals" model="(Model.Goals, metrics.Totals.AveragePickupHours)" />
+            <partial name="_StalePullRequests" model="(Model.StaleRequests, Model.StaleDays)" />
+        </section>
+
+        <section class="panel repository-panel analysis-section" id="repositorios" aria-labelledby="repository-title">
+            <div class="section-heading">
+                <div><h2 id="repository-title">Por repositório</h2><p>Deslize a tabela para ver todas as métricas; o nome do repositório fica fixo.</p></div>
             </div>
             @if (metrics.Repositories.Count == 0)
             {
@@ -192,7 +212,7 @@
             else
             {
                 <div class="table-scroll" tabindex="0" role="region" aria-label="Tabela de métricas por repositório">
-                    <table>
+                    <table class="repository-comparison">
                         <thead><tr>
                             <th scope="col">Repositório</th><th scope="col">PRs abertos</th><th scope="col">PRs completados</th>
                             <th scope="col">Tempo em aberto</th><th scope="col">Média de linhas por PR</th><th scope="col">Duração de build</th><th scope="col">Pushes</th><th scope="col">Deploys em PRD</th>

@@ -1,27 +1,29 @@
-@model IReadOnlyList<PullRequestGoal>
-<section class="pr-goals" id="metas-pr" aria-labelledby="goals-title">
+@model (IReadOnlyList<PullRequestGoal> Goals, double? AveragePickup)
+<section class="pr-goals" aria-labelledby="goals-title">
     <div class="section-heading">
         <div>
-            <p class="eyebrow"><span></span> QUALIDADE DO FLUXO</p>
-            <h2 id="goals-title">Metas de PR</h2>
-            <p>Veja quantos dos pull requests mesclados atingiram as metas.</p>
+            <h3 id="goals-title">Metas de PR</h3>
         </div>
     </div>
     <div class="goals-legend" aria-label="Legenda">
         <span><i class="goal-met"></i> Atingiu a meta</span>
         <span><i class="goal-missed"></i> Fora da meta</span>
-        @if (Model.Any(g => g.Measured < g.Merged))
+        @if (Model.Goals.Any(g => g.Measured < g.Merged))
         {
             <span><i class="goal-unknown"></i> Sem medição</span>
         }
     </div>
     <div class="goal-grid">
-        @foreach (var goal in Model)
+        @foreach (var goal in Model.Goals)
         {
             <article class="panel goal-card">
-                <h3>@goal.Title</h3>
+                <h4>@goal.Title</h4>
                 <p>Meta: @goal.Target</p>
                 <div class="goal-score"><strong>@(goal.PercentMet is { } percent ? $"{percent:N0}%" : "—")</strong><span>atingiram a meta</span></div>
+                @if (goal.Key == "pickup")
+                {
+                    <p class="goal-coverage">Média no período: @IndexModel.Duration(Model.AveragePickup, "h")</p>
+                }
                 @if (goal.Measured < goal.Merged)
                 {
                     <p class="goal-coverage">@IndexModel.Count(goal.Measured) de @IndexModel.Count(goal.Merged) PRs medidos</p>
