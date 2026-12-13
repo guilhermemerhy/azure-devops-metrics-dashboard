@@ -12,7 +12,7 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
     [BindProperty(SupportsGet = true)] public string? Inicio { get; set; }
     [BindProperty(SupportsGet = true)] public string? Fim { get; set; }
     [BindProperty(SupportsGet = true)] public string? Agrupamento { get; set; }
-    [BindProperty(SupportsGet = true)] public string? Repositorio { get; set; }
+    [BindProperty(SupportsGet = true)] public string[] Repositorio { get; set; } = [];
 
     public DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
     public bool DemoMode => options.Value.DemoMode;
@@ -54,15 +54,15 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
         if (granularity == Granularity.Week)
             Agrupamento = "semana";
 
-        var query = new MetricsQuery(from, to, granularity, string.IsNullOrWhiteSpace(Repositorio) ? null : Repositorio);
+        var selected = Repositorio.Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var query = new MetricsQuery(from, to, granularity, selected);
         try
         {
             var data = await source.LoadAsync(query, cancellationToken);
             Repositories = data.Repositories.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-            if (query.RepositoryId is not null && !Repositories.Any(r => string.Equals(r.Id, query.RepositoryId, StringComparison.OrdinalIgnoreCase)))
+            if (!selected.IsSubsetOf(Repositories.Select(r => r.Id)))
             {
-                Error = "O repositório selecionado não está disponível no projeto.";
-                Repositorio = null;
+                Error = "Um ou mais repositórios selecionados não estão disponíveis no projeto.";
                 return;
             }
 

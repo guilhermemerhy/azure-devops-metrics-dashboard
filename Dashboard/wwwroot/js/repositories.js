@@ -1,0 +1,50 @@
+(() => {
+    const picker = document.getElementById("repo-picker");
+    const search = document.getElementById("repo-search");
+    const summary = document.getElementById("repo-summary");
+    const options = [...picker.querySelectorAll(".repo-option")];
+    const empty = document.getElementById("repo-empty");
+    const normalize = text => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
+
+    function updateSummary() {
+        const chosen = options.filter(option => option.querySelector("input").checked);
+        summary.textContent = chosen.length === 0 ? "Todos os repositórios"
+            : chosen.length === 1 ? chosen[0].querySelector("span").textContent
+                : `${chosen.length} repositórios selecionados`;
+    }
+
+    function filter() {
+        const term = normalize(search.value.trim());
+        for (const option of options) option.hidden = !normalize(option.textContent).includes(term);
+        empty.hidden = options.some(option => !option.hidden);
+    }
+
+    search.addEventListener("input", filter);
+    search.addEventListener("keydown", event => {
+        if (event.key === "Enter") event.preventDefault();
+    });
+    picker.addEventListener("change", updateSummary);
+    picker.addEventListener("toggle", () => {
+        if (picker.open) search.focus();
+        else {
+            search.value = "";
+            filter();
+        }
+    });
+    picker.addEventListener("keydown", event => {
+        if (event.key === "Escape" && picker.open) {
+            picker.open = false;
+            picker.querySelector("summary").focus();
+        }
+    });
+    document.addEventListener("click", event => {
+        if (!picker.contains(event.target)) picker.open = false;
+    });
+    document.getElementById("repo-clear").addEventListener("click", () => {
+        for (const option of options) option.querySelector("input").checked = false;
+        updateSummary();
+        search.focus();
+    });
+    updateSummary();
+    filter();
+})();

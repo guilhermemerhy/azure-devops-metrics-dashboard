@@ -1,0 +1,22 @@
+@model (bool DemoMode, string Current)
+<header class="topbar">
+    <div class="shell topbar-inner">
+        <a class="brand" asp-page="/Index" aria-label="Engenharia, página inicial">
+            <span class="brand-logo">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 17h3V8H4zm6 0h4V4h-4zm7 0h3v-6h-3z" fill="currentColor" stroke="none"/>
+                    <path d="M3 20h18"/>
+                </svg>
+            </span>
+            <span>Engenharia<span class="brand-separator">/</span><span class="brand-product">Azure DevOps</span></span>
+        </a>
+        <nav class="topbar-nav" aria-label="Navegação principal">
+            <a asp-page="/Index" aria-current="@(Model.Current == "metrics" ? "page" : null)">Dashboard</a>
+            <a asp-page="/FeatureFlags" aria-current="@(Model.Current == "flags" ? "page" : null)">Feature Flags</a>
+        </nav>
+        @if (Model.DemoMode)
+        {
+            <span class="status"><span class="status-dot"></span> Modo demonstração</span>
+        }
+    </div>
+</header>

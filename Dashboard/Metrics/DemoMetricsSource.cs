@@ -42,7 +42,8 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                     var outcome = random.Next(10);
                     var open = outcome == 0 || closed > now;
                     if (created <= now)
-                        prs.Add(new(repo, created, open ? null : closed, open ? "active" : outcome == 1 ? "abandoned" : "completed"));
+                        prs.Add(new(repo, created, open ? null : closed, open ? "active" : outcome == 1 ? "abandoned" : "completed",
+                            new Random(ordinal * 127 + index * 11 + i).Next(8, 520)));
                 }
                 for (var i = 0; i < (activity + 1) / 2; i++)
                 {

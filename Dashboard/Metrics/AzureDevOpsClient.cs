@@ -1,14 +1,12 @@
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 
 namespace Dashboard.Metrics;
 
-public sealed class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptions> options) : IMetricsSource
+public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptions> options) : IMetricsSource
 {
     private const int PageSize = 100;
     private readonly AzureDevOpsOptions _settings = options.Value;
@@ -20,9 +18,10 @@ public sealed class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptio
     public async Task<SourceData> LoadAsync(MetricsQuery query, CancellationToken cancellationToken)
     {
         var repositories = await GetRepositoriesAsync(cancellationToken);
-        var selected = repositories.Where(r => query.RepositoryId is null || SameId(r.Id, query.RepositoryId)).ToArray();
-        if (query.RepositoryId is not null && selected.Length == 0)
+        var selected = repositories.Where(r => query.IncludesRepository(r.Id)).ToArray();
+        if (!query.IncludesAllRepositories && selected.Length != query.RepositoryIds.Count)
             return new SourceData(repositories, [], [], [], []);
+        var singleRepositoryId = !query.IncludesAllRepositories && selected.Length == 1 ? selected[0].Id : null;
         var repositoryIds = selected.Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var from = FormatTime(query.Start);
         var to = FormatTime(query.End);
@@ -30,23 +29,25 @@ public sealed class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptio
         var created = LoadPullRequests("created");
         var closed = LoadPullRequests("closed");
         var pushes = LoadPushes();
-        var builds = LoadBuilds(from, to, query.RepositoryId, cancellationToken);
+        var builds = LoadBuilds(from, to, singleRepositoryId, cancellationToken);
         var environments = ReadPages<EnvironmentDto>("distributedtask/environments", [], PageKind.Token, cancellationToken);
         await Task.WhenAll(created, closed, pushes, builds, environments);
 
         var matchingEnvironments = environments.Result
             .Where(e => _settings.ProductionEnvironments.Any(n => SameId(n.Trim(), e.Name))).ToArray();
-        var deployments = await LoadDeployments(matchingEnvironments, builds.Result, query, cancellationToken);
+        var deployments = LoadDeployments(matchingEnvironments, builds.Result, query, cancellationToken);
+        var pullRequests = closed.Result.Concat(created.Result).DistinctBy(p => (p.Repository.Id, p.PullRequestId))
+            .Where(p => repositoryIds.Contains(p.Repository.Id)).ToArray();
+        var measured = TranslatePullRequests(pullRequests, query, cancellationToken);
+        await Task.WhenAll(deployments, measured);
         return new SourceData(
             repositories,
-            closed.Result.Concat(created.Result).DistinctBy(p => (p.Repository.Id, p.PullRequestId))
-                .Where(p => repositoryIds.Contains(p.Repository.Id))
-                .Select(p => new PullRequest(p.Repository.Id, p.CreationDate, p.ClosedDate, p.Status)).ToArray(),
+            measured.Result,
             pushes.Result,
             builds.Result.Where(b => b.Repository is { Type: "TfsGit" } r && repositoryIds.Contains(r.Id)
                 && b.StartTime.HasValue && b.FinishTime.HasValue)
                 .Select(b => new BuildRun(b.Repository!.Id, b.StartTime!.Value, b.FinishTime!.Value)).ToArray(),
-            deployments,
+            deployments.Result,
             matchingEnvironments.Length > 0);
 
         Task<List<PullRequestDto>> LoadPullRequests(string timeType)
@@ -58,8 +59,8 @@ public sealed class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptio
                 ["searchCriteria.maxTime"] = to,
                 ["searchCriteria.queryTimeRangeType"] = timeType
             };
-            if (query.RepositoryId is not null)
-                parameters["searchCriteria.repositoryId"] = query.RepositoryId;
+            if (singleRepositoryId is not null)
+                parameters["searchCriteria.repositoryId"] = singleRepositoryId;
             return ReadPages<PullRequestDto>("git/pullrequests", parameters, PageKind.Offset, cancellationToken);
         }
 
@@ -141,10 +142,6 @@ public sealed class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptio
     {
         var result = new List<T>();
         var seenTokens = new HashSet<string>(StringComparer.Ordinal);
-        var organization = Uri.EscapeDataString(_settings.Organization.Trim());
-        var project = Uri.EscapeDataString(_settings.Project.Trim());
-        var url = $"https://dev.azure.com/{organization}/{project}/_apis/{path}";
-        parameters["api-version"] = "7.1";
         if (path != "git/repositories")
             parameters[pageSizeParameter] = PageSize.ToString(CultureInfo.InvariantCulture);
 
@@ -153,10 +150,7 @@ public sealed class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptio
             if (kind == PageKind.Offset)
                 parameters["$skip"] = result.Count.ToString(CultureInfo.InvariantCulture);
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, QueryHelpers.AddQueryString(url, parameters));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
-                Convert.ToBase64String(Encoding.UTF8.GetBytes($":{_settings.Pat}")));
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, token);
+            using var response = await http.GetAsync(ApiUrl(path, parameters), token);
             response.EnsureSuccessStatusCode();
             var values = (await response.Content.ReadFromJsonAsync<Envelope<T>>(cancellationToken: token))?.Value
                 ?? throw new JsonException("O Azure DevOps não retornou uma lista válida.");
@@ -180,13 +174,24 @@ public sealed class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptio
         return result;
     }
 
+    private string OrganizationUrl => $"https://dev.azure.com/{Uri.EscapeDataString(_settings.Organization.Trim())}";
+
+    private string ApiUrl(string path, Dictionary<string, string?> parameters, bool includeProject = true)
+    {
+        var scope = includeProject ? $"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}" : OrganizationUrl;
+        parameters["api-version"] = "7.1";
+        return QueryHelpers.AddQueryString($"{scope}/_apis/{path}", parameters);
+    }
+
     private static bool SameId(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     private static string FormatTime(DateTimeOffset date) => date.ToString("O", CultureInfo.InvariantCulture);
 
     private enum PageKind { Offset, Token }
     private sealed record Envelope<T>(T[] Value);
     private sealed record GitRepository(string Id, string Name, bool? IsDisabled);
-    private sealed record PullRequestDto(int PullRequestId, GitRepository Repository, DateTimeOffset CreationDate, DateTimeOffset? ClosedDate, string Status);
+    private sealed record PullRequestDto(int PullRequestId, GitRepository Repository, DateTimeOffset CreationDate,
+        DateTimeOffset? ClosedDate, string Status, bool? SupportsIterations, ForkDto? ForkSource);
+    private sealed record ForkDto(GitRepository? Repository);
     private sealed record PushDto(int PushId, DateTimeOffset Date);
     private sealed record PlanDto(Guid? PlanId);
     private sealed record BuildRepository(string Id, string Type);

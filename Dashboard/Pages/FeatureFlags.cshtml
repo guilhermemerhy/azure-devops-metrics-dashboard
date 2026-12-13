@@ -1,0 +1,97 @@
+@page "/feature-flags"
+@model FeatureFlagsModel
+@{
+    Layout = null;
+    var navigation = (Model.DemoMode, "flags");
+}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Feature Flags · Azure DevOps</title>
+    <link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
+</head>
+<body>
+<partial name="_Topbar" model="navigation" />
+<main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow"><span></span> GESTÃO DE FEATURE FLAGS</p>
+        <h1 id="page-title">Feature Flags</h1>
+        <p>Revise as demandas que já podem entrar na fila de remoção de flags.</p>
+    </section>
+
+    <section class="panel flags-rule" aria-labelledby="rule-title">
+        <span class="filter-icon rule-mark" aria-hidden="true">✓</span>
+        <div>
+            <h2 id="rule-title">Critério de inclusão</h2>
+            <p>Work items do tipo <strong>@Model.Rules.WorkItemType</strong> cujo item pai está em
+                <strong>@string.Join(", ", Model.Rules.ClosedStates.Where(s => !string.IsNullOrWhiteSpace(s)))</strong>
+                há mais de <strong>@Model.Rules.DaysThreshold dias</strong>. A lista é para revisão: nenhuma flag é removida automaticamente.</p>
+        </div>
+    </section>
+
+    @if (Model.Error is { } error)
+    {
+        <p class="notice error" role="alert">@error</p>
+    }
+    else
+    {
+        <section class="panel repository-panel flag-panel" aria-labelledby="flag-queue-title">
+            <div class="section-heading">
+                <div><h2 id="flag-queue-title">Lista de remoção de feature flags</h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
+                <span class="meta">@IndexModel.Count(Model.Candidates.Count) @(Model.Candidates.Count == 1 ? "candidata" : "candidatas")</span>
+            </div>
+            @if (Model.Candidates.Count == 0)
+            {
+                <p class="table-empty">Nenhuma demanda atende ao critério de remoção.</p>
+            }
+            else
+            {
+                <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
+                    <table class="flag-table">
+                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Item pai</th>
+                            <th scope="col">Pai fechado em (UTC)</th><th scope="col">Tempo desde o fechamento</th></tr></thead>
+                        <tbody>
+                        @foreach (var candidate in Model.Candidates)
+                        {
+                            <tr>
+                                <th scope="row">
+                                    @if (candidate.Demand.Url is { } demandUrl)
+                                    {
+                                        <a href="@demandUrl" class="flag-work-item"><span>#@candidate.Demand.Id</span> @candidate.Demand.Title</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="flag-work-item"><span>#@candidate.Demand.Id</span> @candidate.Demand.Title</span>
+                                    }
+                                </th>
+                                <td><span class="flag-state">@candidate.Demand.State</span></td>
+                                <td>
+                                    @if (candidate.Parent.Url is { } parentUrl)
+                                    {
+                                        <a href="@parentUrl" class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</span>
+                                    }
+                                </td>
+                                <td><time datetime="@candidate.ParentClosedAt.ToString("O")">@candidate.ParentClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time></td>
+                                <td><span class="flag-age">@candidate.DaysSinceClosed dias</span></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</main>
+<footer class="shell footer">
+    <span>Métricas de engenharia · Azure DevOps</span>
+    <span>Datas e idade do fechamento em UTC.</span>
+</footer>
+</body>
+</html>

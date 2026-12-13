@@ -10,7 +10,7 @@
     }
 
     const format = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
-    const units = { averageOpenHours: " h", averageBuildMinutes: " min" };
+    const units = { averageOpenHours: " h", averageBuildMinutes: " min", averageLinesChanged: " linhas" };
     const color = "#51647f";
     Chart.defaults.font.family = 'Inter, system-ui, "Segoe UI", sans-serif';
     Chart.defaults.font.size = 11;

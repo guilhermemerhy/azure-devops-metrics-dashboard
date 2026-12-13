@@ -1,0 +1,89 @@
+using System.Globalization;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Dashboard.FeatureFlags;
+
+namespace Dashboard.Metrics;
+
+public sealed partial class AzureDevOpsClient : IFeatureFlagSource
+{
+    private const int WorkItemPageSize = 2000;
+    private const int WorkItemBatchSize = 200;
+
+    public async Task<IReadOnlyList<FlagWorkItem>> LoadReviewItemsAsync(string workItemType, CancellationToken cancellationToken)
+    {
+        var escapedType = workItemType.Trim().Replace("'", "''", StringComparison.Ordinal);
+        var demands = new List<FlagWorkItem>();
+        var wiql = ApiUrl("wit/wiql", new() { ["$top"] = WorkItemPageSize.ToString(CultureInfo.InvariantCulture) });
+        var lastId = 0;
+
+        while (true)
+        {
+            var statement = FormattableString.Invariant($"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = '{escapedType}' AND [System.Id] > {lastId} ORDER BY [System.Id] ASC");
+            var page = await PostJson<WorkItemQueryDto>(wiql, new { query = statement }, cancellationToken);
+            var ids = page.WorkItems.Select(item => item.Id).ToArray();
+            if (ids.Length == 0)
+                break;
+            var next = ids.Max();
+            if (next <= lastId)
+                throw new JsonException("O Azure DevOps repetiu uma página de work items.");
+            demands.AddRange(await ReadWorkItems(ids, cancellationToken));
+            if (ids.Length < WorkItemPageSize)
+                break;
+            lastId = next;
+        }
+
+        var knownIds = demands.Select(item => item.Id).ToHashSet();
+        var parents = demands.Select(item => item.ParentId).OfType<int>()
+            .Where(id => !knownIds.Contains(id)).Distinct();
+        return demands.Concat(await ReadWorkItems(parents, cancellationToken)).ToArray();
+    }
+
+    private async Task<List<FlagWorkItem>> ReadWorkItems(IEnumerable<int> ids, CancellationToken cancellationToken)
+    {
+        var result = new List<FlagWorkItem>();
+        var url = ApiUrl("wit/workitemsbatch", [], includeProject: false);
+        foreach (var batch in ids.Chunk(WorkItemBatchSize))
+        {
+            var payload = new
+            {
+                ids = batch,
+                fields = new[]
+                {
+                    "System.WorkItemType", "System.Title", "System.State", "System.Parent", "System.TeamProject",
+                    "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.StateChangeDate"
+                },
+                errorPolicy = "omit"
+            };
+            var response = await PostJson<Envelope<WorkItemDto>>(url, payload, cancellationToken);
+            result.AddRange(response.Value.Select(ToWorkItem));
+        }
+        return result;
+    }
+
+    private async Task<T> PostJson<T>(string url, object payload, CancellationToken cancellationToken)
+    {
+        using var response = await http.PostAsJsonAsync(url, payload, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken: cancellationToken)
+            ?? throw new JsonException("O Azure DevOps não retornou os work items.");
+    }
+
+    private FlagWorkItem ToWorkItem(WorkItemDto dto)
+    {
+        string? Text(string name) => dto.Fields.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+        DateTimeOffset? Date(string name) => dto.Fields.TryGetValue(name, out var value)
+            && value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out var date) ? date : null;
+        int? parent = dto.Fields.TryGetValue("System.Parent", out var item) && item.ValueKind == JsonValueKind.Number
+            && item.TryGetInt32(out var id) ? id : null;
+        var project = Uri.EscapeDataString(Text("System.TeamProject") ?? _settings.Project.Trim());
+        return new(dto.Id, Text("System.WorkItemType") ?? "", Text("System.Title") ?? "", Text("System.State") ?? "",
+            parent, Date("Microsoft.VSTS.Common.ClosedDate"), Date("Microsoft.VSTS.Common.StateChangeDate"),
+            $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}");
+    }
+
+    private sealed record WorkItemReference(int Id);
+    private sealed record WorkItemQueryDto(WorkItemReference[] WorkItems);
+    private sealed record WorkItemDto(int Id, Dictionary<string, JsonElement> Fields);
+}

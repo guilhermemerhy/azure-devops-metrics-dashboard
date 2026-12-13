@@ -2,16 +2,18 @@ namespace Dashboard.Metrics;
 
 public enum Granularity { Day, Week, Month }
 
-public sealed record MetricsQuery(DateOnly From, DateOnly To, Granularity Granularity, string? RepositoryId)
+public sealed record MetricsQuery(DateOnly From, DateOnly To, Granularity Granularity, IReadOnlySet<string> RepositoryIds)
 {
     public DateTimeOffset Start => AtMidnight(From);
     public DateTimeOffset End => AtMidnight(To.AddDays(1));
     public bool Contains(DateTimeOffset time) => time >= Start && time < End;
+    public bool IncludesAllRepositories => RepositoryIds.Count == 0;
+    public bool IncludesRepository(string id) => IncludesAllRepositories || RepositoryIds.Contains(id);
     private static DateTimeOffset AtMidnight(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 }
 
 public sealed record Repository(string Id, string Name);
-public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status);
+public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status, int? LinesChanged = null);
 public sealed record Push(string RepositoryId, DateTimeOffset At);
 public sealed record BuildRun(string RepositoryId, DateTimeOffset Started, DateTimeOffset Finished);
 public sealed record Deployment(string? RepositoryId, DateTimeOffset Finished);
@@ -35,6 +37,5 @@ public sealed class AzureDevOpsOptions
     public bool DemoMode { get; set; } = true;
     public string Organization { get; set; } = "";
     public string Project { get; set; } = "";
-    public string Pat { get; set; } = "";
     public string[] ProductionEnvironments { get; set; } = [];
 }

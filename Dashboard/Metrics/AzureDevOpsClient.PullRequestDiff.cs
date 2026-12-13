@@ -1,0 +1,150 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+
+namespace Dashboard.Metrics;
+
+public sealed partial class AzureDevOpsClient
+{
+    private const int MaxBlobBytes = 1024 * 1024;
+    private const int MaxChangedFiles = 500;
+
+    private async Task<PullRequest[]> TranslatePullRequests(PullRequestDto[] pulls, MetricsQuery query, CancellationToken token)
+    {
+        var results = new PullRequest[pulls.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, pulls.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (index, ct) =>
+            {
+                var pr = pulls[index];
+                var lines = query.Contains(pr.CreationDate) && pr.SupportsIterations != false
+                    ? await GetChangedLines(pr, ct)
+                    : null;
+                results[index] = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status, lines);
+            });
+        return results;
+    }
+
+    private async Task<int?> GetChangedLines(PullRequestDto pr, CancellationToken token)
+    {
+        var repositoryPath = $"git/repositories/{Uri.EscapeDataString(pr.Repository.Id)}";
+        var iterationsPath = $"{repositoryPath}/pullRequests/{pr.PullRequestId}/iterations";
+        try
+        {
+            var iterations = await http.GetFromJsonAsync<Envelope<IterationDto>>(ApiUrl(iterationsPath, []), token);
+            if (iterations?.Value.MaxBy(iteration => iteration.Id) is not { } latest)
+                return null;
+
+            var total = 0;
+            var count = 0;
+            var skip = 0;
+            var top = PageSize;
+            while (true)
+            {
+                var page = await http.GetFromJsonAsync<IterationChangesDto>(ApiUrl($"{iterationsPath}/{latest.Id}/changes", new()
+                {
+                    ["$compareTo"] = "0",
+                    ["$skip"] = skip.ToString(CultureInfo.InvariantCulture),
+                    ["$top"] = top.ToString(CultureInfo.InvariantCulture)
+                }), token) ?? throw new JsonException("Resposta sem alterações do pull request.");
+
+                foreach (var change in page.ChangeEntries)
+                {
+                    if (change.Item is not { } item)
+                        return null;
+                    if (item.IsFolder || item.IsSymLink || item.GitObjectType is "tree" or "commit")
+                        continue;
+                    if (++count > MaxChangedFiles)
+                        return null;
+
+                    var changeTypes = change.ChangeType.Split(',', StringSplitOptions.TrimEntries);
+                    var isAdd = changeTypes.Contains("add", StringComparer.OrdinalIgnoreCase);
+                    var isDelete = changeTypes.Contains("delete", StringComparer.OrdinalIgnoreCase);
+                    var oldId = isAdd ? null : item.OriginalObjectId ?? (isDelete ? item.ObjectId : null);
+                    var newId = isDelete ? null : item.ObjectId;
+                    if ((!isAdd && string.IsNullOrEmpty(oldId)) || (!isDelete && string.IsNullOrEmpty(newId)))
+                        return null;
+                    if (oldId == newId)
+                        continue;
+
+                    var oldBlob = await GetBlob(repositoryPath, oldId, null, token);
+                    var newBlob = await GetBlob(repositoryPath, newId, pr.ForkSource?.Repository?.Id, token);
+                    if (oldBlob.Kind == BlobKind.Binary || newBlob.Kind == BlobKind.Binary)
+                        continue;
+                    if (oldBlob.Kind == BlobKind.TooLarge || newBlob.Kind == BlobKind.TooLarge
+                        || LineDiff.Count(oldBlob.Lines, newBlob.Lines) is not { } lines)
+                        return null;
+                    total += lines;
+                }
+
+                if (page.NextSkip == 0)
+                    return total;
+                if (page.NextSkip <= skip)
+                    throw new JsonException("O Azure DevOps repetiu uma página de alterações.");
+                skip = page.NextSkip;
+                top = page.NextTop > 0 ? page.NextTop : PageSize;
+            }
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+        {
+            return null;
+        }
+    }
+
+    private async Task<BlobContents> GetBlob(string repositoryPath, string? objectId, string? forkId, CancellationToken token)
+    {
+        if (objectId is null)
+            return new(BlobKind.Text, []);
+        var suffix = $"/blobs/{Uri.EscapeDataString(objectId)}";
+        using var primary = await ReadBlobResponse(repositoryPath + suffix, token);
+        if (primary.StatusCode == HttpStatusCode.NotFound && forkId is not null)
+        {
+            using var fork = await ReadBlobResponse($"git/repositories/{Uri.EscapeDataString(forkId)}" + suffix, token);
+            return await Decode(fork, token);
+        }
+        return await Decode(primary, token);
+    }
+
+    private async Task<HttpResponseMessage> ReadBlobResponse(string path, CancellationToken token) =>
+        await http.GetAsync(ApiUrl(path, new() { ["$format"] = "octetstream" }), HttpCompletionOption.ResponseHeadersRead, token);
+
+    private static async Task<BlobContents> Decode(HttpResponseMessage response, CancellationToken token)
+    {
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > MaxBlobBytes)
+            return new(BlobKind.TooLarge, []);
+        var bytes = new byte[MaxBlobBytes + 1];
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+        var length = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken: timeout.Token);
+        if (length > MaxBlobBytes)
+            return new(BlobKind.TooLarge, []);
+
+        try
+        {
+            using var reader = new StreamReader(new MemoryStream(bytes, 0, length),
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true), detectEncodingFromByteOrderMarks: true);
+            var text = reader.ReadToEnd();
+            if (text.Contains('\0') || text.StartsWith("version https://git-lfs.github.com/spec/v1\n", StringComparison.Ordinal))
+                return new(BlobKind.Binary, []);
+            var lines = new List<string>();
+            using var lineReader = new StringReader(text);
+            while (lineReader.ReadLine() is { } line)
+                lines.Add(line);
+            return new(BlobKind.Text, lines.ToArray());
+        }
+        catch (DecoderFallbackException)
+        {
+            return new(BlobKind.Binary, []);
+        }
+    }
+
+    private enum BlobKind { Text, Binary, TooLarge }
+    private sealed record BlobContents(BlobKind Kind, string[] Lines);
+    private sealed record IterationDto(int Id);
+    private sealed record IterationChangesDto(ChangeDto[] ChangeEntries, int NextSkip, int NextTop);
+    private sealed record ChangeDto(ChangeItemDto? Item, string ChangeType);
+    private sealed record ChangeItemDto(string? ObjectId, string? OriginalObjectId, string? GitObjectType, bool IsFolder, bool IsSymLink);
+}

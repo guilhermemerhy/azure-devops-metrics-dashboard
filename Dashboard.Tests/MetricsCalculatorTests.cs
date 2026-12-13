@@ -8,7 +8,8 @@ public sealed class MetricsCalculatorTests
     private static readonly Repository[] Repositories = [new("api", "API"), new("web", "Web"), new("ops", "Operações")];
     private static DateTimeOffset Utc(int day, int hour = 0) => new(2025, 3, day, hour, 0, 0, TimeSpan.Zero);
     private static MetricsQuery Query(Granularity granularity, string? repository = null) =>
-        new(new DateOnly(2025, 3, 2), new DateOnly(2025, 3, 9), granularity, repository);
+        new(new DateOnly(2025, 3, 2), new DateOnly(2025, 3, 9), granularity,
+            (repository is null ? Array.Empty<string>() : new[] { repository }).ToHashSet(StringComparer.OrdinalIgnoreCase));
 
     private static readonly SourceData Data = new(
         Repositories,
@@ -59,6 +60,19 @@ public sealed class MetricsCalculatorTests
     }
 
     [Theory]
+    [InlineData("api", "web", 3, 2)]
+    [InlineData("api", "ops", 2, 1)]
+    public void MultipleRepositoriesCombineTheirMetrics(string first, string second, int opened, int deployments)
+    {
+        var query = Query(Granularity.Day) with { RepositoryIds = new HashSet<string> { first, second } };
+        var result = MetricsCalculator.Calculate(Data, query);
+
+        Assert.Equal(2, result.Repositories.Count);
+        Assert.Equal(opened, result.Totals.Opened);
+        Assert.Equal(deployments, result.Totals.Deployments);
+    }
+
+    [Theory]
     [InlineData(Granularity.Day, 8, 2025, 3, 2)]
     [InlineData(Granularity.Week, 2, 2025, 2, 24)]
     [InlineData(Granularity.Month, 1, 2025, 3, 1)]
@@ -70,6 +84,28 @@ public sealed class MetricsCalculatorTests
         Assert.Equal(count, result.Trend.Count);
         Assert.Equal(new DateOnly(year, month, day), result.Trend[0].StartsOn);
         Assert.All(result.Trend, bucket => Assert.Equal(new MetricValues(0, null, 0, null, 0, 0), bucket.Values));
+    }
+
+    [Fact]
+    public void LinesAverageUsesMeasuredPrsOpenedInThePeriodAndRetainsZero()
+    {
+        var data = Data with { PullRequests = [
+            new("api", Utc(1), Utc(2), "completed", 900),
+            new("api", Utc(2), null, "active", 0),
+            new("api", Utc(3), null, "active", 12),
+            new("web", Utc(3), null, "active", 30),
+            new("web", Utc(3), null, "active")
+        ] };
+
+        var result = MetricsCalculator.Calculate(data, Query(Granularity.Day));
+
+        Assert.Equal(14, result.Totals.AverageLinesChanged);
+        Assert.Equal(3, result.Totals.MeasuredPullRequests);
+        Assert.Equal(6, result.Repositories.Single(repo => repo.Repository.Id == "api").Values.AverageLinesChanged);
+        Assert.Equal(30, result.Repositories.Single(repo => repo.Repository.Id == "web").Values.AverageLinesChanged);
+        Assert.Equal(0, result.Trend[0].Values.AverageLinesChanged);
+        Assert.Equal(21, result.Trend[1].Values.AverageLinesChanged);
+        Assert.Null(result.Trend[2].Values.AverageLinesChanged);
     }
 
     [Fact]

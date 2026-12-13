@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Dashboard.Metrics;
 
 public sealed record MetricValues(int Opened, double? AverageOpenHours, int Pushes, double? AverageBuildMinutes,
-    int Completed, int Deployments);
+    int Completed, int Deployments, double? AverageLinesChanged = null, int MeasuredPullRequests = 0);
 public sealed record RepositoryMetrics(Repository Repository, MetricValues Values);
 public sealed record TrendPoint(DateOnly StartsOn, string Label, MetricValues Values);
 public sealed record DashboardMetrics(MetricValues Totals, IReadOnlyList<RepositoryMetrics> Repositories,
@@ -17,7 +17,7 @@ public static class MetricsCalculator
     {
         var totals = new Accumulator();
         var repositories = data.Repositories
-            .Where(r => query.RepositoryId is null || string.Equals(r.Id, query.RepositoryId, StringComparison.OrdinalIgnoreCase))
+            .Where(r => query.IncludesRepository(r.Id))
             .OrderBy(r => r.Name, Portuguese.CompareInfo.GetStringComparer(CompareOptions.IgnoreCase)).ToArray();
         var byRepository = repositories.ToDictionary(r => r.Id, _ => new Accumulator(), StringComparer.OrdinalIgnoreCase);
         var byPeriod = new SortedDictionary<DateOnly, Accumulator>();
@@ -29,7 +29,7 @@ public static class MetricsCalculator
         void Record(string? repositoryId, DateTimeOffset at, Action<Accumulator> add, bool allowUnmapped = false)
         {
             byRepository.TryGetValue(repositoryId ?? "", out var repo);
-            if ((repo is null && (!allowUnmapped || query.RepositoryId is not null)) || !query.Contains(at))
+            if ((repo is null && (!allowUnmapped || !query.IncludesAllRepositories)) || !query.Contains(at))
                 return;
 
             var start = Bucket(DateOnly.FromDateTime(at.UtcDateTime), query.Granularity);
@@ -43,7 +43,7 @@ public static class MetricsCalculator
 
         foreach (var pr in data.PullRequests)
         {
-            Record(pr.RepositoryId, pr.Created, set => set.Opened++);
+            Record(pr.RepositoryId, pr.Created, set => set.Open(pr.LinesChanged));
             if (pr.Closed is not { } closed || closed < pr.Created)
                 continue;
             var completed = string.Equals(pr.Status, "completed", StringComparison.OrdinalIgnoreCase);
@@ -88,7 +88,19 @@ public static class MetricsCalculator
     {
         private double _openHours, _buildMinutes;
         private int _closed, _builds;
-        public int Opened, Pushes, Completed, Deployments;
+        private long _changedLines;
+        private int _opened, _measured;
+        public int Pushes, Completed, Deployments;
+
+        public void Open(int? changedLines)
+        {
+            _opened++;
+            if (changedLines is { } count)
+            {
+                _changedLines += count;
+                _measured++;
+            }
+        }
 
         public void Close(double hours, bool completed)
         {
@@ -104,7 +116,8 @@ public static class MetricsCalculator
             _builds++;
         }
 
-        public MetricValues Values => new(Opened, _closed == 0 ? null : _openHours / _closed,
-            Pushes, _builds == 0 ? null : _buildMinutes / _builds, Completed, Deployments);
+        public MetricValues Values => new(_opened, _closed == 0 ? null : _openHours / _closed,
+            Pushes, _builds == 0 ? null : _buildMinutes / _builds, Completed, Deployments,
+            _measured == 0 ? null : (double)_changedLines / _measured, _measured);
     }
 }

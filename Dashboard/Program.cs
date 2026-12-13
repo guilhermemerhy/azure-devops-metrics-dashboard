@@ -1,8 +1,12 @@
 using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
+using Dashboard.FeatureFlags;
 using Dashboard.Metrics;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+var azureDevOpsPat = Environment.GetEnvironmentVariable("AZURE_DEVOPS_PAT");
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
 CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
@@ -11,15 +15,30 @@ builder.Services.AddRazorPages();
 builder.Services.AddOptions<AzureDevOpsOptions>()
     .BindConfiguration("AzureDevOps")
     .Validate(o => o.DemoMode || (!string.IsNullOrWhiteSpace(o.Organization)
-        && !string.IsNullOrWhiteSpace(o.Project) && !string.IsNullOrWhiteSpace(o.Pat)
+        && !string.IsNullOrWhiteSpace(o.Project) && !string.IsNullOrWhiteSpace(azureDevOpsPat)
         && o.ProductionEnvironments.Any(n => !string.IsNullOrWhiteSpace(n))),
-        "Configure Organização, Projeto, PAT e pelo menos um ambiente de produção ou use o modo demonstração.")
+        "Configure Organização, Projeto, AZURE_DEVOPS_PAT e pelo menos um ambiente de produção ou use o modo demonstração.")
+    .ValidateOnStart();
+builder.Services.AddOptions<FeatureFlagsOptions>()
+    .BindConfiguration("FeatureFlags")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.WorkItemType) && o.DaysThreshold is >= 0 and <= 36500
+        && o.ClosedStates.Any(state => !string.IsNullOrWhiteSpace(state)), "Configure os critérios de Feature Flags.")
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddHttpClient<AzureDevOpsClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient<AzureDevOpsClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+    if (!string.IsNullOrWhiteSpace(azureDevOpsPat))
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($":{azureDevOpsPat}")));
+});
 builder.Services.AddSingleton<DemoMetricsSource>();
+builder.Services.AddSingleton<DemoFeatureFlagSource>();
 builder.Services.AddScoped<IMetricsSource>(services => services.GetRequiredService<IOptions<AzureDevOpsOptions>>().Value.DemoMode
     ? services.GetRequiredService<DemoMetricsSource>()
+    : services.GetRequiredService<AzureDevOpsClient>());
+builder.Services.AddScoped<IFeatureFlagSource>(services => services.GetRequiredService<IOptions<AzureDevOpsOptions>>().Value.DemoMode
+    ? services.GetRequiredService<DemoFeatureFlagSource>()
     : services.GetRequiredService<AzureDevOpsClient>());
 
 var app = builder.Build();

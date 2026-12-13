@@ -4,6 +4,14 @@
 @{
     Layout = null;
     var metrics = Model.Metrics;
+    var navigation = (Model.DemoMode, "metrics");
+    var selected = Model.Repositories.Where(repo => Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
+    var repositorySummary = selected.Length switch
+    {
+        0 => "Todos os repositórios",
+        1 => selected[0].Name,
+        _ => $"{selected.Length} repositórios selecionados"
+    };
     var cards = metrics is null
         ? Array.Empty<(string Icon, string Label, string Value, string Detail)>()
         : new (string Icon, string Label, string Value, string Detail)[]
@@ -11,6 +19,7 @@
             ("pr", "PRs abertos", IndexModel.Count(metrics.Totals.Opened), "Criados no período"),
             ("check", "PRs completados", IndexModel.Count(metrics.Totals.Completed), "Concluídos no período"),
             ("clock", "Tempo médio em aberto", IndexModel.Duration(metrics.Totals.AverageOpenHours, "h"), "PRs fechados no período"),
+            ("lines", "Linhas alteradas por PR", IndexModel.Duration(metrics.Totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
             ("build", "Duração média de build", IndexModel.Duration(metrics.Totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
             ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys YAML bem-sucedidos")
         };
@@ -31,27 +40,16 @@
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="icon-brand" viewBox="0 0 24 24"><path d="M4 17h3V8H4zm6 0h4V4h-4zm7 0h3v-6h-3z" fill="currentColor" stroke="none"/><path d="M3 20h18"/></symbol>
     <symbol id="icon-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10m-7 5h4"/><circle cx="8" cy="7" r="2" fill="white"/><circle cx="15" cy="12" r="2" fill="white"/></symbol>
     <symbol id="icon-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7m12 0v-4a5 5 0 0 0-5-5h-2m2.5-2.5L11 6.5 13.5 9"/></symbol>
     <symbol id="icon-check" viewBox="0 0 24 24"><path d="m8 12 3 3 5-6"/><circle cx="12" cy="12" r="9"/></symbol>
     <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="icon-lines" viewBox="0 0 24 24"><path d="M7 6 2 12l5 6m10-12 5 6-5 6M14 3l-4 18"/></symbol>
     <symbol id="icon-build" viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 9-12h-6z"/></symbol>
     <symbol id="icon-deploy" viewBox="0 0 24 24"><path d="M3 17h18v4H3zm9-3V3M8 7l4-4 4 4"/></symbol>
     <symbol id="icon-repo" viewBox="0 0 24 24"><path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6m-6 4h6"/></symbol>
 </svg>
-<header class="topbar">
-    <div class="shell topbar-inner">
-        <a class="brand" href="/" aria-label="Engenharia, página inicial">
-            <span class="brand-logo"><svg class="icon"><use href="#icon-brand"/></svg></span>
-            <span>Engenharia<span class="brand-separator">/</span><span class="brand-product">Azure DevOps</span></span>
-        </a>
-        @if (Model.DemoMode)
-        {
-            <span class="status"><span class="status-dot"></span> Modo demonstração</span>
-        }
-    </div>
-</header>
+<partial name="_Topbar" model="navigation" />
 
 <main class="shell">
     <section class="intro" aria-labelledby="page-title">
@@ -63,7 +61,7 @@
     <section class="panel filters" aria-labelledby="filters-title">
         <div class="filters-heading">
             <span class="filter-icon"><svg class="icon"><use href="#icon-filter"/></svg></span>
-            <div><h2 id="filters-title">Filtros</h2><p>Defina o período e o repositório da análise.</p></div>
+            <div><h2 id="filters-title">Filtros</h2><p>Defina o período e os repositórios da análise.</p></div>
         </div>
         <form method="get" class="filter-form">
             <label>Data inicial <input type="date" name="Inicio" required min="1900-01-01" max="@IndexModel.InputDate(Model.Today)" value="@Model.Inicio" /></label>
@@ -75,15 +73,26 @@
                     <option value="mes" selected="@(Model.Agrupamento == "mes")">Mês</option>
                 </select>
             </label>
-            <label>Repositório
-                <select name="Repositorio">
-                    <option value="">Todos os repositórios</option>
-                    @foreach (var repo in Model.Repositories)
-                    {
-                        <option value="@repo.Id" selected="@(string.Equals(Model.Repositorio, repo.Id, StringComparison.OrdinalIgnoreCase))">@repo.Name</option>
-                    }
-                </select>
-            </label>
+            <div class="repository-filter">
+                <span id="repo-filter-label">Repositórios</span>
+                <details id="repo-picker">
+                    <summary aria-describedby="repo-filter-label"><span id="repo-summary">@repositorySummary</span></summary>
+                    <div class="repo-menu">
+                        <input type="search" id="repo-search" aria-label="Buscar repositório" placeholder="Digite para buscar…" autocomplete="off" />
+                        <div id="repo-options" role="group" aria-labelledby="repo-filter-label">
+                            @foreach (var repo in Model.Repositories)
+                            {
+                                <label class="repo-option">
+                                    <input type="checkbox" name="Repositorio" value="@repo.Id" checked="@Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)" />
+                                    <span>@repo.Name</span>
+                                </label>
+                            }
+                        </div>
+                        <p id="repo-empty" role="status" hidden>Nenhum repositório encontrado.</p>
+                        <div class="repo-menu-footer"><span>Sem seleção = todos</span><button id="repo-clear" type="button">Limpar seleção</button></div>
+                    </div>
+                </details>
+            </div>
             <button type="submit">Aplicar filtros <span aria-hidden="true">→</span></button>
         </form>
     </section>
@@ -116,6 +125,10 @@
             {
                 <p class="notice" role="status">@notice</p>
             }
+            @if (metrics.Totals.MeasuredPullRequests < metrics.Totals.Opened)
+            {
+                <p class="notice" role="status">Linhas alteradas: @IndexModel.Count(metrics.Totals.MeasuredPullRequests) de @IndexModel.Count(metrics.Totals.Opened) PRs criados puderam ser medidos.</p>
+            }
         </section>
 
         <section class="charts" aria-label="Gráficos">
@@ -126,6 +139,7 @@
                         <option value="opened">PRs abertos</option>
                         <option value="completed">PRs completados</option>
                         <option value="averageOpenHours">Tempo médio em aberto</option>
+                        <option value="averageLinesChanged">Média de linhas alteradas por PR</option>
                         <option value="pushes">Pushes</option>
                         <option value="averageBuildMinutes">Duração média de build</option>
                         <option value="deployments" disabled="@(!Model.ProductionAvailable)">Deploys em PRD</option>
@@ -162,7 +176,7 @@
                     <table>
                         <thead><tr>
                             <th scope="col">Repositório</th><th scope="col">PRs abertos</th><th scope="col">PRs completados</th>
-                            <th scope="col">Tempo em aberto</th><th scope="col">Duração de build</th><th scope="col">Pushes</th><th scope="col">Deploys em PRD</th>
+                            <th scope="col">Tempo em aberto</th><th scope="col">Média de linhas por PR</th><th scope="col">Duração de build</th><th scope="col">Pushes</th><th scope="col">Deploys em PRD</th>
                         </tr></thead>
                         <tbody>
                         @foreach (var row in metrics.Repositories)
@@ -172,6 +186,7 @@
                                 <td>@IndexModel.Count(row.Values.Opened)</td>
                                 <td>@IndexModel.Count(row.Values.Completed)</td>
                                 <td>@IndexModel.Duration(row.Values.AverageOpenHours, "h")</td>
+                                <td>@IndexModel.Duration(row.Values.AverageLinesChanged, "linhas")</td>
                                 <td>@IndexModel.Duration(row.Values.AverageBuildMinutes, "min")</td>
                                 <td>@IndexModel.Count(row.Values.Pushes)</td>
                                 <td>@(Model.ProductionAvailable ? IndexModel.Count(row.Values.Deployments) : "—")</td>
@@ -189,6 +204,7 @@
     <span>Métricas de engenharia · Azure DevOps</span>
     <span>Datas em UTC · A semana começa na segunda-feira.</span>
 </footer>
+<script src="~/js/repositories.js" asp-append-version="true" defer></script>
 
 @if (chartData is not null)
 {

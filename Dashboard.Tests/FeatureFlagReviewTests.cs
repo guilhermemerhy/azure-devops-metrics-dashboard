@@ -1,0 +1,60 @@
+using Dashboard.FeatureFlags;
+using Xunit;
+
+namespace Dashboard.Tests;
+
+public sealed class FeatureFlagReviewTests
+{
+    private static readonly DateTimeOffset Now = new(2025, 3, 25, 12, 0, 0, TimeSpan.Zero);
+    private static readonly FeatureFlagsOptions Options = new() { WorkItemType = "Demand", ClosedStates = ["Closed"] };
+
+    [Fact]
+    public void RequiresDemandWithCurrentlyClosedParentOlderThanThreshold()
+    {
+        var items = new[]
+        {
+            Item(1, "Demand", "Active", 101),
+            Item(2, "Demand", "Closed", 102),
+            Item(3, "Demand", "New", 103),
+            Item(4, "Demand", "Closed", 104),
+            Item(5, "Demand", "Closed", null),
+            Item(6, "Demand", "Closed", 999),
+            Item(7, "Bug", "Closed", 101),
+            Item(8, "Demand", "Closed", 105),
+            Item(9, "Demand", "Closed", 106),
+            Item(101, "Feature", "Closed", null, Now.AddDays(-22), Now.AddDays(-2)),
+            Item(102, "Feature", "Closed", null, Now.AddDays(-15)),
+            Item(103, "Feature", "Active", null, Now.AddDays(-45)),
+            Item(104, "Feature", "Closed", null, stateChanged: Now.AddDays(-30)),
+            Item(105, "Feature", "Closed", null),
+            Item(106, "Feature", "Closed", null, Now.AddDays(1))
+        };
+
+        var rows = FeatureFlagReview.Select(items, Options, Now);
+
+        Assert.Collection(rows,
+            candidate => { Assert.Equal(4, candidate.Demand.Id); Assert.Equal(30, candidate.DaysSinceClosed); },
+            candidate => { Assert.Equal(1, candidate.Demand.Id); Assert.Equal(22, candidate.DaysSinceClosed); });
+    }
+
+    [Fact]
+    public void UsesConfiguredTypeStateAndThresholdWithFullTimestampPrecision()
+    {
+        var justOver = Now.AddDays(-7).AddSeconds(-1);
+        var items = new[]
+        {
+            Item(1, "solicitação", "Active", 101),
+            Item(2, "Demand", "Closed", 101),
+            Item(101, "Feature", "Encerrado", null, justOver)
+        };
+
+        var options = new FeatureFlagsOptions { WorkItemType = "Solicitação", ClosedStates = ["encerrado"], DaysThreshold = 7 };
+        var row = Assert.Single(FeatureFlagReview.Select(items, options, Now));
+        Assert.Equal(1, row.Demand.Id);
+        Assert.Equal(justOver, row.ParentClosedAt);
+        Assert.Equal(7, row.DaysSinceClosed);
+    }
+
+    private static FlagWorkItem Item(int id, string type, string state, int? parent, DateTimeOffset? closed = null,
+        DateTimeOffset? stateChanged = null) => new(id, type, $"Item {id}", state, parent, closed, stateChanged, null);
+}

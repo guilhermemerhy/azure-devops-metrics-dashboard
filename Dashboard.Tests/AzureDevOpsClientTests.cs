@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
+using Dashboard.FeatureFlags;
 using Dashboard.Metrics;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
@@ -14,15 +16,17 @@ public sealed class AzureDevOpsClientTests
     {
         using var handler = new AzureFixture();
         using var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
         var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
         {
-            Organization = "org", Project = "Meu Projeto", Pat = "fixture-only", ProductionEnvironments = ["prd"]
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
         }));
-        var query = new MetricsQuery(new DateOnly(2025, 3, 1), new DateOnly(2025, 3, 14), Granularity.Week, "api");
+        var query = new MetricsQuery(new DateOnly(2025, 3, 1), new DateOnly(2025, 3, 14), Granularity.Week,
+            new HashSet<string> { "api" });
 
         var data = await source.LoadAsync(query, CancellationToken.None);
 
-        Assert.Single(data.PullRequests);
+        Assert.Equal(4, Assert.Single(data.PullRequests).LinesChanged);
         Assert.Single(data.Pushes);
         Assert.Empty(data.Builds);
         Assert.True(data.ProductionEnvironmentFound);
@@ -31,26 +35,77 @@ public sealed class AzureDevOpsClientTests
         Assert.Contains(handler.Paths, path => path.Contains("searchCriteria.queryTimeRangeType=closed"));
         Assert.Contains(handler.Paths, path => path.Contains("continuationToken=second"));
         Assert.Contains(handler.Paths, path => path.Contains("buildIds=42"));
+        Assert.Contains(handler.Paths, path => path.Contains("iterations/2/changes") && path.Contains("skip=100"));
+    }
+
+    [Fact]
+    public async Task LoadsDemandAndParentThroughWiqlAndBatch()
+    {
+        using var handler = new AzureFixture();
+        using var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions { Organization = "org", Project = "Meu Projeto" }));
+
+        var items = await source.LoadReviewItemsAsync("Demand", CancellationToken.None);
+        var result = FeatureFlagReview.Select(items, new FeatureFlagsOptions { ClosedStates = ["Closed"] },
+            new DateTimeOffset(2025, 3, 25, 0, 0, 0, TimeSpan.Zero));
+
+        var candidate = Assert.Single(result);
+        Assert.Equal(5, candidate.Demand.Id);
+        Assert.Equal(52, candidate.Parent.Id);
+        Assert.Equal("https://dev.azure.com/org/Projeto%20Pai/_workitems/edit/52", candidate.Parent.Url);
+        Assert.Equal(21, candidate.DaysSinceClosed);
     }
 
     private sealed class AzureFixture : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
             Paths.Add(uri.PathAndQuery);
-            Assert.StartsWith("/org/Meu%20Projeto/_apis/", uri.AbsolutePath);
             Assert.Equal("dev.azure.com", uri.Host);
             Assert.Equal("Basic", request.Headers.Authorization?.Scheme);
             var query = QueryHelpers.ParseQuery(uri.Query);
             Assert.Equal("7.1", query["api-version"]);
             var nextPage = false;
             var path = uri.AbsolutePath.Split("/_apis/")[1];
+            Assert.StartsWith(path == "wit/workitemsbatch" ? "/org/_apis/" : "/org/Meu%20Projeto/_apis/", uri.AbsolutePath);
             string rows;
             switch (path)
             {
+                case "wit/wiql":
+                    Assert.Equal(HttpMethod.Post, request.Method);
+                    var wiql = await request.Content!.ReadAsStringAsync(cancellationToken);
+                    Assert.Contains("[System.WorkItemType] = 'Demand'", wiql.Replace("\\u0027", "'", StringComparison.OrdinalIgnoreCase));
+                    return Json("""{"workItems":[{"id":5}]}""");
+                case "wit/workitemsbatch":
+                    Assert.Equal(HttpMethod.Post, request.Method);
+                    using (var batch = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)))
+                    {
+                        var itemId = batch.RootElement.GetProperty("ids")[0].GetInt32();
+                        return itemId switch
+                        {
+                            5 => Json("""{"value":[{"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.State":"Active","System.Parent":52,"System.TeamProject":"Meu Projeto"}}]}"""),
+                            52 => Json("""{"value":[{"id":52,"fields":{"System.WorkItemType":"Feature","System.Title":"Feature pai","System.State":"Closed","Microsoft.VSTS.Common.StateChangeDate":"2025-03-04T00:00:00Z","System.TeamProject":"Projeto Pai"}}]}"""),
+                            _ => throw new InvalidOperationException("Work item inesperado")
+                        };
+                    }
+                case "git/repositories/api/pullRequests/7/iterations":
+                    rows = """{"id":2},{"id":1}""";
+                    break;
+                case "git/repositories/api/pullRequests/7/iterations/2/changes":
+                    Assert.Equal("0", query["$compareTo"]);
+                    return query["$skip"] == "0"
+                        ? Json("""{"changeEntries":[{"item":{"objectId":"new","originalObjectId":"old"},"changeType":"edit"}],"nextSkip":100,"nextTop":100}""")
+                        : Json("""{"changeEntries":[{"item":{"objectId":"added"},"changeType":"add"}],"nextSkip":0,"nextTop":0}""");
+                case "git/repositories/api/blobs/old":
+                    return Raw("same\nbefore\n");
+                case "git/repositories/api/blobs/new":
+                    return Raw("same\nafter\n");
+                case "git/repositories/api/blobs/added":
+                    return Raw("a\nb\n");
                 case "git/repositories":
                     rows = """{"id":"api","name":"API"},{"id":"web","name":"Web"}""";
                     break;
@@ -82,13 +137,20 @@ public sealed class AzureDevOpsClientTests
                     throw new InvalidOperationException("Endpoint inesperado: " + path);
             }
 
-            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-            {
-                Content = new StringContent("{\"value\":[" + rows + "]}", Encoding.UTF8, "application/json")
-            };
+            var response = Json("{\"value\":[" + rows + "]}");
             if (nextPage)
                 response.Headers.Add("x-ms-continuationtoken", "second");
-            return Task.FromResult(response);
+            return response;
         }
+
+        private static HttpResponseMessage Json(string json) => new(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
+
+        private static HttpResponseMessage Raw(string text) => new(System.Net.HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(text))
+        };
     }
 }
