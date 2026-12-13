@@ -1,0 +1,45 @@
+@model (IReadOnlyList<StalePullRequest> Requests, int Days)
+<section class="panel repository-panel flag-panel" id="prs-antigos" aria-labelledby="stale-pr-title">
+    <div class="section-heading">
+        <div>
+            <h2 id="stale-pr-title">PRs abertos há mais tempo</h2>
+            <p>PRs ainda ativos, criados no período selecionado e abertos há mais de @Model.Days @(Model.Days == 1 ? "dia" : "dias").</p>
+        </div>
+        <span class="meta">@IndexModel.Count(Model.Requests.Count) @(Model.Requests.Count == 1 ? "PR" : "PRs")</span>
+    </div>
+    @if (Model.Requests.Count == 0)
+    {
+        <p class="table-empty">Nenhum PR aberto atende ao critério no período selecionado.</p>
+    }
+    else
+    {
+        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="stale-pr-title">
+            <table class="flag-table">
+                <thead><tr><th scope="col">Pull request</th><th scope="col">Repositório</th><th scope="col">Autor</th>
+                    <th scope="col">Em aberto há</th><th scope="col">Revisores</th></tr></thead>
+                <tbody>
+                @foreach (var pr in Model.Requests)
+                {
+                    var title = string.IsNullOrWhiteSpace(pr.Details.Title) ? "Sem título" : pr.Details.Title;
+                    <tr>
+                        <th scope="row">
+                            @if (pr.Details.Url is { } url)
+                            {
+                                <a class="flag-work-item" href="@url"><span>#@pr.Details.Id</span> @title</a>
+                            }
+                            else
+                            {
+                                <span class="flag-work-item">@title</span>
+                            }
+                        </th>
+                        <td>@pr.Repository.Name</td>
+                        <td>@(string.IsNullOrWhiteSpace(pr.Details.Author) ? "Não identificado" : pr.Details.Author)</td>
+                        <td><span class="flag-age">@pr.Age.Days d @pr.Age.Hours h</span></td>
+                        <td>@(pr.Details.Reviewers.Count == 0 ? "Sem revisores" : string.Join(", ", pr.Details.Reviewers))</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

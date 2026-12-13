@@ -7,6 +7,7 @@ public sealed class PullRequestGoalOptions
     public int SizeLines { get; set; } = 400;
     public double ReviewHours { get; set; } = 24;
     public double LifecycleHours { get; set; } = 48;
+    public double PickupHours { get; set; } = 12;
 }
 
 public sealed record GoalPeriod(string Label, string Period, int Merged, int Met, int Missed, int Unknown, double? Average);
@@ -51,7 +52,9 @@ public static class PullRequestGoals
             Goal("review", "PR Review Time", $"Concluir a revisão em menos de {options.ReviewHours:0.##} horas.", "h",
                 pr => pr.ReviewHours, hours => hours < options.ReviewHours),
             Goal("lifecycle", "PR Lifecycle", $"Mesclar em menos de {options.LifecycleHours:0.##} horas após a criação.", "h",
-                pr => (pr.Closed!.Value - pr.Created).TotalHours, hours => hours < options.LifecycleHours)
+                pr => (pr.Closed!.Value - pr.Created).TotalHours, hours => hours < options.LifecycleHours),
+            Goal("pickup", "PR Pickup Time", $"Receber a primeira interação em menos de {options.PickupHours:0.##} horas.", "h",
+                pr => pr.PickupHours, hours => hours < options.PickupHours)
         ];
     }
 

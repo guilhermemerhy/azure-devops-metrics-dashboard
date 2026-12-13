@@ -82,15 +82,29 @@ A média de linhas usa a API de iterações e alterações do PR (`$compareTo=0`
 
 Para o lead time DORA, o intervalo e os agrupamentos seguem a **data de mesclagem**. São considerados apenas PRs concluídos destinados a `refs/heads/main` ou `refs/heads/master`. O deploy também precisa vir de um build de uma dessas branches, no mesmo repositório primário, cujo commit de origem seja o commit de mesclagem (`lastMergeCommit`) ou um descendente comprovado pelo commit comum na API Git. A primeira entrega pode ocorrer depois do fim do intervalo selecionado. PRs sem deploy comprovado não entram na mediana nem na média. Artefatos de outro repositório, releases clássicos e alterações replicadas por cherry-pick que não preservam o commit não são correlacionados.
 
+## DORA: frequência, falhas e recuperação
+
+- **Frequência de deploy:** deploys YAML bem-sucedidos em PRD por dia corrido do intervalo (inclusive em agrupamentos parciais).
+- **Taxa de falha de mudanças:** percentual de deploys concluídos com resultado explícito de sucesso ou falha que falharam ou cujo próximo sucesso, no mesmo repositório, pipeline e ambiente, foi um hotfix/rollback em até 24 horas. Cancelamentos sem resultado explícito de falha não entram. O sinal de remediação usa os prefixos da branch de origem em `AzureDevOps:RemediationBranchPrefixes` e não detecta correções feitas diretamente em `main`.
+- **MTTR:** média do tempo entre cada deploy explicitamente falho e o próximo deploy bem-sucedido do mesmo repositório, pipeline e ambiente. A recuperação pode ocorrer após o período filtrado; falhas sem recuperação observada ficam fora da média.
+
+As faixas do preview são referências heurísticas (Elite/Alta/Média/Baixa), não uma classificação oficial do time. Frequência: ≥1/dia, ≥1/semana, ≥1/mês de 30 dias, abaixo disso. Lead time: <24 h, <7 dias, <30 dias, acima. Falha: ≤5%, ≤10%, ≤15%, acima. MTTR: <1 h, <24 h, <7 dias, acima.
+
 ## Metas de PR
 
-Os três gráficos usam os PRs mesclados no período e os mesmos filtros do dashboard. Cinza indica meta atingida; laranja, fora da meta. PRs sem medição ficam em uma categoria separada e não entram no denominador do percentual.
+Os gráficos usam os PRs mesclados no período e os mesmos filtros do dashboard. Cinza indica meta atingida; laranja, fora da meta. PRs sem medição ficam em uma categoria separada e não entram no denominador do percentual.
 
 - **PR Size:** até 400 linhas alteradas (adições mais remoções, com a mesma regra do diff acima).
 - **PR Review Time:** menos de 24 horas. Estimado do primeiro comentário ou voto não neutro de alguém que não seja o autor até o último voto positivo registrado antes do merge. Se o voto positivo for o único evento observável, o início é a criação do PR. Sem voto positivo com data, a duração não é estimada.
 - **PR Lifecycle:** menos de 48 horas entre criação e mesclagem.
 
-As metas podem ser configuradas em `PullRequestGoals` no appsettings, ou com `PullRequestGoals__SizeLines`, `PullRequestGoals__ReviewHours` e `PullRequestGoals__LifecycleHours`.
+- **PR Pickup Time:** menos de 12 horas da criação até o primeiro comentário de texto ou voto não neutro de alguém que não seja o autor. Para PRs que saíram de rascunho, o preview usa a criação, pois a consulta de PRs não disponibiliza a data de publicação. PRs sem interação observada não entram na média.
+
+As metas podem ser configuradas em `PullRequestGoals` no appsettings, ou com `PullRequestGoals__SizeLines`, `PullRequestGoals__ReviewHours`, `PullRequestGoals__LifecycleHours` e `PullRequestGoals__PickupHours`.
+
+## PRs abertos há mais tempo
+
+A lista mostra os PRs ainda ativos dos repositórios selecionados, criados no intervalo escolhido e abertos há **mais de 7 dias**, do mais antigo ao mais recente. A idade é calculada da criação até o momento da consulta; o agrupamento dos gráficos não altera a lista. Configure o limite em `PullRequestFlow:StaleDays` ou na variável `PullRequestFlow__StaleDays`. Os PRs reais incluem um link para o Azure DevOps.
 
 ## Aba Feature Flags
 

@@ -4,7 +4,9 @@ namespace Dashboard.Metrics;
 
 public sealed record MetricValues(int Opened, double? AverageOpenHours, int Pushes, double? AverageBuildMinutes,
     int Completed, int Deployments, double? AverageLinesChanged = null, int MeasuredPullRequests = 0,
-    double? MedianLeadTimeHours = null, double? AverageLeadTimeHours = null, int DeployedPullRequests = 0);
+    double? MedianLeadTimeHours = null, double? AverageLeadTimeHours = null, int DeployedPullRequests = 0,
+    double? DeploymentsPerDay = null, double? ChangeFailureRate = null, double? RecoveryHours = null,
+    double? AveragePickupHours = null, int RecoverySamples = 0);
 public sealed record RepositoryMetrics(Repository Repository, MetricValues Values);
 public sealed record TrendPoint(DateOnly StartsOn, string Label, MetricValues Values);
 public sealed record DashboardMetrics(MetricValues Totals, IReadOnlyList<RepositoryMetrics> Repositories,
@@ -14,7 +16,7 @@ public static class MetricsCalculator
 {
     private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
 
-    public static DashboardMetrics Calculate(SourceData data, MetricsQuery query)
+    public static DashboardMetrics Calculate(SourceData data, MetricsQuery query, IEnumerable<string>? remediationBranchPrefixes = null)
     {
         var totals = new Accumulator();
         var repositories = data.Repositories
@@ -38,8 +40,6 @@ public static class MetricsCalculator
             add(byPeriod[start]);
             if (repo is not null)
                 add(repo);
-            else
-                unmappedDeployments++;
         }
 
         foreach (var pr in data.PullRequests)
@@ -53,6 +53,8 @@ public static class MetricsCalculator
                 Record(pr.RepositoryId, closed, set => set.Close((closed - pr.Created).TotalHours, completed));
             if (completed && DoraLeadTime.IsProductionBranch(pr.TargetBranch) && pr.LeadTimeHours is >= 0 and var hours)
                 Record(pr.RepositoryId, closed, set => set.LeadTime(hours));
+            if (completed && pr.PickupHours is >= 0 and var pickup)
+                Record(pr.RepositoryId, closed, set => set.Pickup(pickup));
         }
 
         foreach (var push in data.Pushes)
@@ -60,13 +62,23 @@ public static class MetricsCalculator
         foreach (var build in data.Builds)
             if (build.Finished >= build.Started)
                 Record(build.RepositoryId, build.Finished, set => set.Build((build.Finished - build.Started).TotalMinutes));
-        foreach (var deployment in data.Deployments)
-            Record(deployment.RepositoryId, deployment.Finished, set => set.Deployments++, allowUnmapped: true);
+        foreach (var sample in DoraDeployments.Measure(data.Deployments, remediationBranchPrefixes ?? []))
+        {
+            var deploy = sample.Deployment;
+            if (data.ProductionEnvironmentFound && deploy.Succeeded && query.IncludesAllRepositories && query.Contains(deploy.Finished)
+                && (deploy.RepositoryId is null || !byRepository.ContainsKey(deploy.RepositoryId)))
+                unmappedDeployments++;
+            Record(deploy.RepositoryId, deploy.Finished, set => set.Deploy(sample), allowUnmapped: true);
+        }
 
-        var rows = repositories.Select(r => new RepositoryMetrics(r, byRepository[r.Id].Values)).ToArray();
-        return new DashboardMetrics(totals.Values, rows,
+        var days = query.To.DayNumber - query.From.DayNumber + 1;
+        MetricValues Values(Accumulator set, int periodDays) => set.Values(periodDays, data.ProductionEnvironmentFound);
+        var rows = repositories.Select(r => new RepositoryMetrics(r, Values(byRepository[r.Id], days))).ToArray();
+        return new DashboardMetrics(Values(totals, days), rows,
             rows.Where(r => r.Values.Pushes > 0).OrderByDescending(r => r.Values.Pushes).ToArray(),
-            byPeriod.Select(p => new TrendPoint(p.Key, Format(p.Key, query.Granularity), p.Value.Values)).ToArray(),
+            byPeriod.Select(p => new TrendPoint(p.Key, Format(p.Key, query.Granularity), Values(p.Value,
+                Math.Min(Next(p.Key, query.Granularity).DayNumber, query.To.DayNumber + 1)
+                - Math.Max(p.Key.DayNumber, query.From.DayNumber)))).ToArray(),
             unmappedDeployments);
     }
 
@@ -94,7 +106,23 @@ public static class MetricsCalculator
         private long _changedLines;
         private int _opened, _measured;
         private readonly List<double> _leadTimes = [];
+        private int _deploymentAttempts, _failedChanges, _recoverySamples, _pickupSamples;
+        private double _recoveryHours, _pickupHours;
         public int Pushes, Completed, Deployments;
+
+        public void Deploy(DoraDeployments.Sample sample)
+        {
+            _deploymentAttempts++;
+            if (sample.Deployment.Succeeded)
+                Deployments++;
+            if (sample.CausedFailure)
+                _failedChanges++;
+            if (sample.RecoveryHours is { } hours)
+            {
+                _recoveryHours += hours;
+                _recoverySamples++;
+            }
+        }
 
         public void Open(int? changedLines)
         {
@@ -122,18 +150,25 @@ public static class MetricsCalculator
 
         public void LeadTime(double hours) => _leadTimes.Add(hours);
 
-        public MetricValues Values
+        public void Pickup(double hours)
         {
-            get
-            {
-                _leadTimes.Sort();
-                var count = _leadTimes.Count;
-                double? median = count == 0 ? null : (_leadTimes[(count - 1) / 2] + _leadTimes[count / 2]) / 2;
-                return new(_opened, _closed == 0 ? null : _openHours / _closed,
-                    Pushes, _builds == 0 ? null : _buildMinutes / _builds, Completed, Deployments,
-                    _measured == 0 ? null : (double)_changedLines / _measured, _measured, median,
-                    count == 0 ? null : _leadTimes.Average(), count);
-            }
+            _pickupHours += hours;
+            _pickupSamples++;
+        }
+
+        public MetricValues Values(int days, bool productionAvailable)
+        {
+            _leadTimes.Sort();
+            var count = _leadTimes.Count;
+            double? median = count == 0 ? null : (_leadTimes[(count - 1) / 2] + _leadTimes[count / 2]) / 2;
+            return new(_opened, _closed == 0 ? null : _openHours / _closed,
+                Pushes, _builds == 0 ? null : _buildMinutes / _builds, Completed, Deployments,
+                _measured == 0 ? null : (double)_changedLines / _measured, _measured, median,
+                count == 0 ? null : _leadTimes.Average(), count,
+                productionAvailable ? Deployments / (double)days : null,
+                !productionAvailable || _deploymentAttempts == 0 ? null : 100d * _failedChanges / _deploymentAttempts,
+                !productionAvailable || _recoverySamples == 0 ? null : _recoveryHours / _recoverySamples,
+                _pickupSamples == 0 ? null : _pickupHours / _pickupSamples, _recoverySamples);
         }
     }
 }

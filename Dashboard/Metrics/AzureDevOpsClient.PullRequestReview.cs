@@ -8,14 +8,14 @@ namespace Dashboard.Metrics;
 
 public sealed partial class AzureDevOpsClient
 {
-    private async Task<double?> GetReviewHours(PullRequestDto pr, CancellationToken token)
+    private async Task<(double? Review, double? Pickup)> GetReviewTimes(PullRequestDto pr, CancellationToken token)
     {
         if (pr.ClosedDate is not { } mergedAt || string.IsNullOrWhiteSpace(pr.CreatedBy?.Id))
-            return null;
+            return default;
         var path = $"git/repositories/{Uri.EscapeDataString(pr.Repository.Id)}/pullRequests/{pr.PullRequestId}/threads";
         using var response = await http.GetAsync(ApiUrl(path, []), token);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
-            return null;
+            return default;
         response.EnsureSuccessStatusCode();
         var threads = (await response.Content.ReadFromJsonAsync<Envelope<ReviewThreadDto>>(cancellationToken: token))?.Value ?? [];
         var activities = new List<DateTimeOffset>();
@@ -48,11 +48,12 @@ public sealed partial class AzureDevOpsClient
                     activities.Add(commentedAt);
         }
 
+        double? pickup = activities.Count == 0 ? null : (activities.Min() - pr.CreationDate).TotalHours;
         if (approvals.Count == 0)
-            return null;
+            return (null, pickup);
         var reviewEnd = approvals.Max();
         var reviewStart = activities.Where(at => at < reviewEnd).DefaultIfEmpty(pr.CreationDate).Min();
-        return (reviewEnd - reviewStart).TotalHours;
+        return ((reviewEnd - reviewStart).TotalHours, pickup);
     }
 
     private sealed record ReviewPropertyDto([property: JsonPropertyName("$value")] JsonElement Value);

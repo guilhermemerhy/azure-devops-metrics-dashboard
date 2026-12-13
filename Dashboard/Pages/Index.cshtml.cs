@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace Dashboard.Pages;
 
 public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptions<AzureDevOpsOptions> options,
-    IOptions<PullRequestGoalOptions> goalOptions, ILogger<IndexModel> logger) : PageModel
+    IOptions<PullRequestGoalOptions> goalOptions, IOptions<PullRequestFlowOptions> flowOptions, ILogger<IndexModel> logger) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? Inicio { get; set; }
     [BindProperty(SupportsGet = true)] public string? Fim { get; set; }
@@ -20,6 +20,8 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
     public bool ProductionAvailable { get; private set; }
     public DashboardMetrics? Metrics { get; private set; }
     public IReadOnlyList<PullRequestGoal> Goals { get; private set; } = [];
+    public IReadOnlyList<StalePullRequest> StaleRequests { get; private set; } = [];
+    public int StaleDays => flowOptions.Value.StaleDays;
     public IReadOnlyList<Repository> Repositories { get; private set; } = [];
     public string? Error { get; private set; }
     public string? Notice { get; private set; }
@@ -68,8 +70,9 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
                 return;
             }
 
-            Metrics = MetricsCalculator.Calculate(data, query);
+            Metrics = MetricsCalculator.Calculate(data, query, options.Value.RemediationBranchPrefixes);
             Goals = PullRequestGoals.Calculate(data, query, goalOptions.Value);
+            StaleRequests = StalePullRequests.Select(data, query, clock.GetUtcNow(), StaleDays);
             ProductionAvailable = data.ProductionEnvironmentFound;
             if (!data.ProductionEnvironmentFound)
                 Notice = "Nenhum ambiente YAML corresponde aos nomes de produção configurados. Não há dados de deploy em PRD para exibir.";
@@ -111,4 +114,5 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
     public static string InputDate(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static string Count(int number) => number.ToString("N0");
     public static string Duration(double? number, string unit) => number is { } value ? $"{value:N1} {unit}" : "—";
+    public static string DeployFrequency(double? number) => number is { } value ? $"{value:N2} /dia" : "—";
 }

@@ -8,6 +8,12 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
         new("payments-service", "payments-service"), new("infra-platform", "infra-platform"),
         new("shared-libs", "shared-libs"), new("data-pipelines", "data-pipelines")
     ];
+    private static readonly string[] OpenTitles =
+    [
+        "Validar cupons no checkout", "Melhorar a busca no catálogo", "Ajustar retentativas de pagamento",
+        "Revisar limites da infraestrutura", "Atualizar bibliotecas de autenticação", "Corrigir carga incremental"
+    ];
+    private static readonly string[] Authors = ["Ana Ribeiro", "Bruno Costa", "Camila Alves", "Diego Santos"];
 
     public Task<IReadOnlyList<Repository>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Repository>>(Repositories);
@@ -50,7 +56,11 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                         var completed = !open && outcome != 1;
                         prs.Add(new(repo, created, open ? null : closed, open ? "active" : completed ? "completed" : "abandoned",
                             detail.Next(8, 520), branch, LeadTimeHours: completed && DoraLeadTime.IsProductionBranch(branch)
-                                && closed.AddHours(leadTime) <= now ? leadTime : null, ReviewHours: completed ? review : null));
+                                && closed.AddHours(leadTime) <= now ? leadTime : null, ReviewHours: completed ? review : null,
+                            PickupHours: completed ? Math.Min((closed - created).TotalHours, detail.Next(1, 31)) : null,
+                            OpenDetails: open ? new(ordinal * 100 + index * 10 + i, OpenTitles[index],
+                                Authors[(ordinal + index + i) % Authors.Length],
+                                i % 3 == 0 ? [] : [Authors[(ordinal + index + i + 1) % Authors.Length]], null) : null));
                     }
                 }
                 for (var i = 0; i < (activity + 1) / 2; i++)
@@ -61,7 +71,11 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                         builds.Add(new(repo, start, finish));
                 }
                 if (weekday && activity > 0 && random.Next(7) < 2 && day.AddHours(15) <= now)
-                    deployments.Add(new(repo, day.AddHours(15)));
+                {
+                    if ((ordinal + index) % 5 == 0)
+                        deployments.Add(new(repo, day.AddHours(11), Succeeded: false, PipelineId: index + 1, EnvironmentId: 1));
+                    deployments.Add(new(repo, day.AddHours(15), PipelineId: index + 1, EnvironmentId: 1));
+                }
             }
         }
         return Task.FromResult(new SourceData(Repositories, prs, pushes, builds, deployments));

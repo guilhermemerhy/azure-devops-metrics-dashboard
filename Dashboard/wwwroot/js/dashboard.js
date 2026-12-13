@@ -10,9 +10,11 @@
     }
 
     const format = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+    const frequencyFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
     const units = {
         averageOpenHours: " h", averageBuildMinutes: " min", averageLinesChanged: " linhas",
-        medianLeadTimeHours: " h", averageLeadTimeHours: " h"
+        medianLeadTimeHours: " h", averageLeadTimeHours: " h", deploymentsPerDay: " /dia",
+        changeFailureRate: "%", recoveryHours: " h", averagePickupHours: " h"
     };
     const color = "#51647f";
     Chart.defaults.font.family = 'Inter, system-ui, "Segoe UI", sans-serif';
@@ -45,7 +47,9 @@
             },
             plugins: {
                 legend: { display: false },
-                tooltip: { callbacks: { label: item => format.format(item.parsed.y) + (units[selector.value] ?? "") } }
+                tooltip: { callbacks: { label: item =>
+                    (selector.value === "deploymentsPerDay" ? frequencyFormat : format).format(item.parsed.y)
+                    + (units[selector.value] ?? "") } }
             }
         }
     });

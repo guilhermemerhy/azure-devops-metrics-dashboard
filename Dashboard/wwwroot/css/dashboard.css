@@ -98,7 +98,12 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .goal-met { background: #dbe2ef; }
 .goal-missed { background: #f28b12; }
 .goal-unknown { background: #899ac1; }
-.goal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.goal-grid, .dora-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.dora-level { margin-bottom: 7px; }
+.dora-level[data-level="Elite"] { background: #e5f8ef; color: #11734f; }
+.dora-level[data-level="Alta"] { background: #e6f6fc; color: #086684; }
+.dora-level[data-level="Média"] { background: #fff1db; color: #a25809; }
+.dora-level[data-level="Baixa"] { background: #fff0ee; color: #9c2621; }
 .goal-card { display: flex; flex-direction: column; padding: 16px; min-width: 0; }
 .goal-card h3 { font-size: 16px; }
 .goal-card p { color: var(--muted); font-size: 13px; margin-top: 4px; line-height: 1.4; }
@@ -136,6 +141,7 @@ a.flag-work-item:hover { text-decoration: underline; }
     .shell { width: calc(100% - 40px); }
     .card { padding: 11px; }
     .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .goal-grid, .dora-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 941px) and (max-width: 1100px) {
     .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -147,7 +153,7 @@ a.flag-work-item:hover { text-decoration: underline; }
     .filter-form button { grid-column: 1 / -1; }
     .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .charts { grid-template-columns: minmax(0, 1fr); }
-    .goal-grid { grid-template-columns: minmax(0, 1fr); }
+    .goal-grid, .dora-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 420px) {
     .shell { width: calc(100% - 24px); }

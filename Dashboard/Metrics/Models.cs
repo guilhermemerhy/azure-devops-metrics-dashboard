@@ -14,13 +14,16 @@ public sealed record MetricsQuery(DateOnly From, DateOnly To, Granularity Granul
 
 public sealed record Repository(string Id, string Name);
 public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status,
-    int? LinesChanged = null, string? TargetBranch = null, string? MergeCommit = null, double? LeadTimeHours = null, double? ReviewHours = null)
+    int? LinesChanged = null, string? TargetBranch = null, string? MergeCommit = null, double? LeadTimeHours = null,
+    double? ReviewHours = null, double? PickupHours = null, OpenPullRequestDetails? OpenDetails = null)
 {
     public bool IsCompleted => string.Equals(Status, "completed", StringComparison.OrdinalIgnoreCase);
 }
+public sealed record OpenPullRequestDetails(int Id, string? Title, string? Author, IReadOnlyList<string> Reviewers, string? Url);
 public sealed record Push(string RepositoryId, DateTimeOffset At);
 public sealed record BuildRun(string RepositoryId, DateTimeOffset Started, DateTimeOffset Finished);
-public sealed record Deployment(string? RepositoryId, DateTimeOffset Finished, string? SourceBranch = null, string? SourceCommit = null);
+public sealed record Deployment(string? RepositoryId, DateTimeOffset Finished, string? SourceBranch = null, string? SourceCommit = null,
+    bool Succeeded = true, int? PipelineId = null, int? EnvironmentId = null);
 
 public sealed record SourceData(
     IReadOnlyList<Repository> Repositories,
@@ -42,4 +45,5 @@ public sealed class AzureDevOpsOptions
     public string Organization { get; set; } = "";
     public string Project { get; set; } = "";
     public string[] ProductionEnvironments { get; set; } = [];
+    public string[] RemediationBranchPrefixes { get; set; } = [];
 }

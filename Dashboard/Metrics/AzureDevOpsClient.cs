@@ -100,17 +100,19 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     private async Task<Deployment[]> LoadDeployments(EnvironmentDto[] environments, List<BuildDto> builds,
         MetricsQuery query, CancellationToken token)
     {
-        var records = new List<DeploymentDto>();
+        var records = new List<(int EnvironmentId, DeploymentDto Record)>();
         foreach (var environment in environments)
         {
             var history = await ReadPages<DeploymentDto>($"distributedtask/environments/{environment.Id}/environmentdeploymentrecords",
                 [], PageKind.Token, token, "top");
             records.AddRange(history.DistinctBy(d => d.Id)
-                .Where(d => d.FinishTime is { } end && end >= query.Start && SameId(d.Result, "succeeded")));
+                .Where(d => d.FinishTime is { } end && end >= query.Start
+                    && (SameId(d.Result, "succeeded") || SameId(d.Result, "failed")))
+                .Select(record => (environment.Id, record)));
         }
 
         var byId = builds.DistinctBy(b => b.Id).ToDictionary(b => b.Id);
-        var missingIds = records.Select(OwnerRunId).OfType<int>().Distinct().Where(id => !byId.ContainsKey(id));
+        var missingIds = records.Select(item => OwnerRunId(item.Record)).OfType<int>().Distinct().Where(id => !byId.ContainsKey(id));
         foreach (var ids in missingIds.Chunk(PageSize).ToArray())
         {
             var result = await ReadPages<BuildDto>("build/builds", new() { ["buildIds"] = string.Join(",", ids) }, PageKind.Token, token);
@@ -120,8 +122,9 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         var byPlan = byId.Values.SelectMany(b => PlanIds(b).Select(plan => (plan, b)))
             .GroupBy(pair => pair.plan).ToDictionary(g => g.Key, g => g.First().b);
 
-        return records.Select(record =>
+        return records.Select(item =>
         {
+            var (environmentId, record) = item;
             BuildDto? build = null;
             if (record.PlanId is { } plan)
                 byPlan.TryGetValue(plan, out build);
@@ -129,7 +132,8 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
                 && (record.PlanId is not { } expected || !PlanIds(owner).Any() || PlanIds(owner).Contains(expected)))
                 build = owner;
             return new Deployment(build?.Repository is { Type: "TfsGit" } repository ? repository.Id : null,
-                record.FinishTime!.Value, build?.SourceBranch, build?.SourceVersion);
+                record.FinishTime!.Value, build?.SourceBranch, build?.SourceVersion, SameId(record.Result, "succeeded"),
+                build?.Definition?.Id, environmentId);
         }).ToArray();
     }
 
@@ -193,15 +197,15 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     private sealed record GitRepository(string Id, string Name, bool? IsDisabled);
     private sealed record PullRequestDto(int PullRequestId, GitRepository Repository, DateTimeOffset CreationDate,
         DateTimeOffset? ClosedDate, string Status, bool? SupportsIterations, ForkDto? ForkSource,
-        string? TargetRefName, CommitRefDto? LastMergeCommit, IdentityDto? CreatedBy);
+        string? TargetRefName, CommitRefDto? LastMergeCommit, IdentityDto? CreatedBy, string? Title, IdentityDto[]? Reviewers);
     private sealed record CommitRefDto(string? CommitId);
-    private sealed record IdentityDto(string? Id);
+    private sealed record IdentityDto(string? Id, string? DisplayName);
     private sealed record ForkDto(GitRepository? Repository);
     private sealed record PushDto(int PushId, DateTimeOffset Date);
     private sealed record PlanDto(Guid? PlanId);
     private sealed record BuildRepository(string Id, string Type);
     private sealed record BuildDto(int Id, BuildRepository? Repository, DateTimeOffset? StartTime, DateTimeOffset? FinishTime,
-        PlanDto? OrchestrationPlan, PlanDto[]? Plans, string? SourceBranch, string? SourceVersion);
+        PlanDto? OrchestrationPlan, PlanDto[]? Plans, string? SourceBranch, string? SourceVersion, OwnerDto? Definition);
     private sealed record EnvironmentDto(int Id, string Name);
     private sealed record OwnerDto(int Id);
     private sealed record DeploymentDto(int Id, DateTimeOffset? FinishTime, string? Result, OwnerDto? Owner, Guid? PlanId);

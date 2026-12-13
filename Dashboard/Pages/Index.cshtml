@@ -22,8 +22,7 @@
             ("lines", "Linhas alteradas por PR", IndexModel.Duration(metrics.Totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
             ("build", "Duração média de build", IndexModel.Duration(metrics.Totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
             ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys YAML bem-sucedidos"),
-            ("clock", "Lead time de mudanças (DORA)", IndexModel.Duration(metrics.Totals.MedianLeadTimeHours, "h"),
-                $"Mediana • média: {IndexModel.Duration(metrics.Totals.AverageLeadTimeHours, "h")} • {IndexModel.Count(metrics.Totals.DeployedPullRequests)} PRs")
+            ("clock", "PR Pickup Time", IndexModel.Duration(metrics.Totals.AveragePickupHours, "h"), "Média até a primeira interação · PRs mesclados")
         };
     var chartData = metrics is null ? null : JsonSerializer.Serialize(new
     {
@@ -140,6 +139,8 @@
             }
         </section>
 
+        <partial name="_DoraMetrics" model="metrics" />
+
         <section class="charts" aria-label="Gráficos">
             <article class="panel chart-panel">
                 <div class="chart-heading">
@@ -154,6 +155,10 @@
                         <option value="deployments" disabled="@(!Model.ProductionAvailable)">Deploys em PRD</option>
                         <option value="medianLeadTimeHours" disabled="@(!Model.ProductionAvailable)">Lead time DORA · mediana</option>
                         <option value="averageLeadTimeHours" disabled="@(!Model.ProductionAvailable)">Lead time DORA · média</option>
+                        <option value="deploymentsPerDay" disabled="@(!Model.ProductionAvailable)">Frequência de deploy · por dia</option>
+                        <option value="changeFailureRate" disabled="@(!Model.ProductionAvailable)">Taxa de falha de mudanças</option>
+                        <option value="recoveryHours" disabled="@(!Model.ProductionAvailable)">Tempo de recuperação (MTTR)</option>
+                        <option value="averagePickupHours">PR Pickup Time · média</option>
                     </select>
                 </div>
                 <div class="chart-canvas" id="trend-region"><canvas id="trend-chart" role="img" aria-label="Tendência de PRs abertos"></canvas></div>
@@ -174,6 +179,7 @@
         </section>
 
         <partial name="_PullRequestGoals" model="Model.Goals" />
+        <partial name="_StalePullRequests" model="(Model.StaleRequests, Model.StaleDays)" />
 
         <section class="panel repository-panel" aria-labelledby="repository-title">
             <div class="section-heading">
@@ -190,7 +196,8 @@
                         <thead><tr>
                             <th scope="col">Repositório</th><th scope="col">PRs abertos</th><th scope="col">PRs completados</th>
                             <th scope="col">Tempo em aberto</th><th scope="col">Média de linhas por PR</th><th scope="col">Duração de build</th><th scope="col">Pushes</th><th scope="col">Deploys em PRD</th>
-                            <th scope="col">Lead time DORA (mediana)</th>
+                            <th scope="col">Lead time DORA (mediana)</th><th scope="col">Deploys/dia</th>
+                            <th scope="col">Taxa de falha</th><th scope="col">MTTR</th><th scope="col">PR Pickup Time</th>
                         </tr></thead>
                         <tbody>
                         @foreach (var row in metrics.Repositories)
@@ -205,6 +212,16 @@
                                 <td>@IndexModel.Count(row.Values.Pushes)</td>
                                 <td>@(Model.ProductionAvailable ? IndexModel.Count(row.Values.Deployments) : "—")</td>
                                 <td>@IndexModel.Duration(row.Values.MedianLeadTimeHours, "h")</td>
+                                <td>
+                                    @IndexModel.DeployFrequency(row.Values.DeploymentsPerDay)
+                                    @if (row.Values.DeploymentsPerDay is not null)
+                                    {
+                                        <span class="meta">@DoraDeployments.FrequencyLevel(row.Values.DeploymentsPerDay)</span>
+                                    }
+                                </td>
+                                <td>@IndexModel.Duration(row.Values.ChangeFailureRate, "%")</td>
+                                <td>@IndexModel.Duration(row.Values.RecoveryHours, "h")</td>
+                                <td>@IndexModel.Duration(row.Values.AveragePickupHours, "h")</td>
                             </tr>
                         }
                         </tbody>

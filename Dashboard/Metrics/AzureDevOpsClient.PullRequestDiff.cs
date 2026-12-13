@@ -22,11 +22,22 @@ public sealed partial class AzureDevOpsClient
                 var lines = (query.Contains(pr.CreationDate) || mergedInPeriod) && pr.SupportsIterations != false
                     ? await GetChangedLines(pr, ct)
                     : null;
-                var review = mergedInPeriod ? await GetReviewHours(pr, ct) : null;
+                var (review, pickup) = mergedInPeriod ? await GetReviewTimes(pr, ct) : default;
                 results[index] = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status, lines,
-                    pr.TargetRefName, pr.LastMergeCommit?.CommitId, ReviewHours: review);
+                    pr.TargetRefName, pr.LastMergeCommit?.CommitId, ReviewHours: review, PickupHours: pickup,
+                    OpenDetails: SameId(pr.Status, "active") ? GetOpenPullRequestDetails(pr) : null);
             });
         return results;
+    }
+
+    private OpenPullRequestDetails GetOpenPullRequestDetails(PullRequestDto pr)
+    {
+        var project = Uri.EscapeDataString(_settings.Project.Trim());
+        var repository = Uri.EscapeDataString(pr.Repository.Name);
+        var reviewers = (pr.Reviewers ?? []).Select(reviewer => reviewer.DisplayName).OfType<string>()
+            .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return new(pr.PullRequestId, pr.Title, pr.CreatedBy?.DisplayName, reviewers,
+            FormattableString.Invariant($"{OrganizationUrl}/{project}/_git/{repository}/pullrequest/{pr.PullRequestId}"));
     }
 
     private async Task<int?> GetChangedLines(PullRequestDto pr, CancellationToken token)

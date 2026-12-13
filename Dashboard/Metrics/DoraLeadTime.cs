@@ -9,7 +9,7 @@ public static class DoraLeadTime
         Func<string, string, string, CancellationToken, Task<bool?>> containsCommit, CancellationToken cancellationToken)
     {
         var byRepository = deployments
-            .Where(d => d.RepositoryId is not null && IsProductionBranch(d.SourceBranch) && !string.IsNullOrEmpty(d.SourceCommit))
+            .Where(d => d.Succeeded && d.RepositoryId is not null && IsProductionBranch(d.SourceBranch) && !string.IsNullOrEmpty(d.SourceCommit))
             .ToLookup(d => d.RepositoryId!, StringComparer.OrdinalIgnoreCase);
         var ordered = byRepository.ToDictionary(group => group.Key, group => group.OrderBy(d => d.Finished).ToArray(),
             StringComparer.OrdinalIgnoreCase);
