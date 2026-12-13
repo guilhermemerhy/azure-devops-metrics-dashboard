@@ -1,0 +1,200 @@
+@page
+@model IndexModel
+@using System.Text.Json
+@{
+    Layout = null;
+    var metrics = Model.Metrics;
+    var cards = metrics is null
+        ? Array.Empty<(string Icon, string Label, string Value, string Detail)>()
+        : new (string Icon, string Label, string Value, string Detail)[]
+        {
+            ("pr", "PRs abertos", IndexModel.Count(metrics.Totals.Opened), "Criados no período"),
+            ("check", "PRs completados", IndexModel.Count(metrics.Totals.Completed), "Concluídos no período"),
+            ("clock", "Tempo médio em aberto", IndexModel.Duration(metrics.Totals.AverageOpenHours, "h"), "PRs fechados no período"),
+            ("build", "Duração média de build", IndexModel.Duration(metrics.Totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
+            ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys YAML bem-sucedidos")
+        };
+    var chartData = metrics is null ? null : JsonSerializer.Serialize(new
+    {
+        trend = metrics.Trend.Select(x => new { x.Label, x.Values }),
+        rank = metrics.ActivityRanking.Take(8).Select(x => new { x.Repository.Name, x.Values.Pushes })
+    }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Métricas de engenharia · Azure DevOps</title>
+    <link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
+</head>
+<body>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-brand" viewBox="0 0 24 24"><path d="M4 17h3V8H4zm6 0h4V4h-4zm7 0h3v-6h-3z" fill="currentColor" stroke="none"/><path d="M3 20h18"/></symbol>
+    <symbol id="icon-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10m-7 5h4"/><circle cx="8" cy="7" r="2" fill="white"/><circle cx="15" cy="12" r="2" fill="white"/></symbol>
+    <symbol id="icon-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7m12 0v-4a5 5 0 0 0-5-5h-2m2.5-2.5L11 6.5 13.5 9"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m8 12 3 3 5-6"/><circle cx="12" cy="12" r="9"/></symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="icon-build" viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 9-12h-6z"/></symbol>
+    <symbol id="icon-deploy" viewBox="0 0 24 24"><path d="M3 17h18v4H3zm9-3V3M8 7l4-4 4 4"/></symbol>
+    <symbol id="icon-repo" viewBox="0 0 24 24"><path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6m-6 4h6"/></symbol>
+</svg>
+<header class="topbar">
+    <div class="shell topbar-inner">
+        <a class="brand" href="/" aria-label="Engenharia, página inicial">
+            <span class="brand-logo"><svg class="icon"><use href="#icon-brand"/></svg></span>
+            <span>Engenharia<span class="brand-separator">/</span><span class="brand-product">Azure DevOps</span></span>
+        </a>
+        @if (Model.DemoMode)
+        {
+            <span class="status"><span class="status-dot"></span> Modo demonstração</span>
+        }
+    </div>
+</header>
+
+<main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow"><span></span> OBSERVABILIDADE DE ENGENHARIA</p>
+        <h1 id="page-title">Métricas de engenharia</h1>
+        <p>Acompanhe pull requests, atividade dos repositórios, builds e deploys do Azure DevOps.</p>
+    </section>
+
+    <section class="panel filters" aria-labelledby="filters-title">
+        <div class="filters-heading">
+            <span class="filter-icon"><svg class="icon"><use href="#icon-filter"/></svg></span>
+            <div><h2 id="filters-title">Filtros</h2><p>Defina o período e o repositório da análise.</p></div>
+        </div>
+        <form method="get" class="filter-form">
+            <label>Data inicial <input type="date" name="Inicio" required min="1900-01-01" max="@IndexModel.InputDate(Model.Today)" value="@Model.Inicio" /></label>
+            <label>Data final <input type="date" name="Fim" required min="1900-01-01" max="@IndexModel.InputDate(Model.Today)" value="@Model.Fim" /></label>
+            <label>Agrupar por
+                <select name="Agrupamento">
+                    <option value="dia" selected="@(Model.Agrupamento == "dia")">Dia</option>
+                    <option value="semana" selected="@(Model.Agrupamento == "semana")">Semana</option>
+                    <option value="mes" selected="@(Model.Agrupamento == "mes")">Mês</option>
+                </select>
+            </label>
+            <label>Repositório
+                <select name="Repositorio">
+                    <option value="">Todos os repositórios</option>
+                    @foreach (var repo in Model.Repositories)
+                    {
+                        <option value="@repo.Id" selected="@(string.Equals(Model.Repositorio, repo.Id, StringComparison.OrdinalIgnoreCase))">@repo.Name</option>
+                    }
+                </select>
+            </label>
+            <button type="submit">Aplicar filtros <span aria-hidden="true">→</span></button>
+        </form>
+    </section>
+
+    @if (Model.Error is { } error)
+    {
+        <p class="notice error" role="alert">@error</p>
+    }
+
+    @if (metrics is not null)
+    {
+        <section class="overview" aria-labelledby="overview-title">
+            <div class="section-heading">
+                <div><h2 id="overview-title">Visão geral</h2><p>Totais e médias no período selecionado.</p></div>
+                <span class="meta"><svg class="icon"><use href="#icon-repo"/></svg> @IndexModel.Count(metrics.Repositories.Count) @(metrics.Repositories.Count == 1 ? "repositório" : "repositórios")</span>
+            </div>
+            <div class="cards">
+                @foreach (var card in cards)
+                {
+                    <article class="panel card">
+                        <span class="card-icon @card.Icon"><svg class="icon"><use href="#icon-@card.Icon"/></svg></span>
+                        <h3>@card.Label</h3>
+                        <strong>@card.Value</strong>
+                        <p>@card.Detail</p>
+                    </article>
+                }
+            </div>
+
+            @if (Model.Notice is { } notice)
+            {
+                <p class="notice" role="status">@notice</p>
+            }
+        </section>
+
+        <section class="charts" aria-label="Gráficos">
+            <article class="panel chart-panel">
+                <div class="chart-heading">
+                    <div><h2>Tendência no período</h2><p>Evolução das métricas ao longo do tempo.</p></div>
+                    <select id="trend-metric" aria-label="Métrica da tendência">
+                        <option value="opened">PRs abertos</option>
+                        <option value="completed">PRs completados</option>
+                        <option value="averageOpenHours">Tempo médio em aberto</option>
+                        <option value="pushes">Pushes</option>
+                        <option value="averageBuildMinutes">Duração média de build</option>
+                        <option value="deployments" disabled="@(!Model.ProductionAvailable)">Deploys em PRD</option>
+                    </select>
+                </div>
+                <div class="chart-canvas" id="trend-region"><canvas id="trend-chart" role="img" aria-label="Tendência de PRs abertos"></canvas></div>
+            </article>
+            <article class="panel chart-panel">
+                <div class="chart-heading">
+                    <div><h2>Repositórios mais alterados</h2><p>Ranking por quantidade de pushes no período.</p></div>
+                </div>
+                @if (metrics.ActivityRanking.Count == 0)
+                {
+                    <p class="chart-empty">Nenhum push no período selecionado.</p>
+                }
+                else
+                {
+                    <div class="chart-canvas" id="ranking-region"><canvas id="ranking-chart" role="img" aria-label="Ranking dos repositórios por quantidade de pushes"></canvas></div>
+                }
+            </article>
+        </section>
+
+        <section class="panel repository-panel" aria-labelledby="repository-title">
+            <div class="section-heading">
+                <div><h2 id="repository-title">Por repositório</h2><p>Compare os indicadores de cada repositório.</p></div>
+            </div>
+            @if (metrics.Repositories.Count == 0)
+            {
+                <p class="table-empty">Nenhum repositório disponível.</p>
+            }
+            else
+            {
+                <div class="table-scroll" tabindex="0" role="region" aria-label="Tabela de métricas por repositório">
+                    <table>
+                        <thead><tr>
+                            <th scope="col">Repositório</th><th scope="col">PRs abertos</th><th scope="col">PRs completados</th>
+                            <th scope="col">Tempo em aberto</th><th scope="col">Duração de build</th><th scope="col">Pushes</th><th scope="col">Deploys em PRD</th>
+                        </tr></thead>
+                        <tbody>
+                        @foreach (var row in metrics.Repositories)
+                        {
+                            <tr>
+                                <th scope="row"><svg class="icon"><use href="#icon-repo"/></svg> @row.Repository.Name</th>
+                                <td>@IndexModel.Count(row.Values.Opened)</td>
+                                <td>@IndexModel.Count(row.Values.Completed)</td>
+                                <td>@IndexModel.Duration(row.Values.AverageOpenHours, "h")</td>
+                                <td>@IndexModel.Duration(row.Values.AverageBuildMinutes, "min")</td>
+                                <td>@IndexModel.Count(row.Values.Pushes)</td>
+                                <td>@(Model.ProductionAvailable ? IndexModel.Count(row.Values.Deployments) : "—")</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</main>
+
+<footer class="shell footer">
+    <span>Métricas de engenharia · Azure DevOps</span>
+    <span>Datas em UTC · A semana começa na segunda-feira.</span>
+</footer>
+
+@if (chartData is not null)
+{
+    <script id="chart-data" type="application/json">@Html.Raw(chartData)</script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@@4.4.9/dist/chart.umd.min.js" integrity="sha384-b0GXujLkk9eYYSmcSfoyZbfyElGAQnDyY0skCHSG6w3JgTMFnz11ggrTAr7seu9f" crossorigin="anonymous" defer></script>
+    <script src="~/js/dashboard.js" asp-append-version="true" defer></script>
+}
+</body>
+</html>
