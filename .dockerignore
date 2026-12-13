@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!Dashboard/
+!Dashboard/**
+**/bin/
+**/obj/
+**/.env*
+**/appsettings.*.json
+**/*.user
+**/*.pfx
+**/*.key
+**/*.pem
+**/secrets.json

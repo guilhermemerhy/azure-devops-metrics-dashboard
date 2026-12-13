@@ -12,6 +12,30 @@ dotnet run --project Dashboard --urls http://localhost:5000
 
 Acesse [localhost:5000](http://localhost:5000). O modo demonstração vem habilitado e usa dados fictícios, sem credenciais. Os gráficos usam Chart.js via CDN; se a CDN estiver inacessível, os cartões e a tabela continuam disponíveis.
 
+## Executar com Docker no Linux
+
+Com o Docker instalado, execute na raiz do projeto (não é necessário instalar o SDK do .NET no host):
+
+```sh
+docker build -t azure-devops-metrics-dashboard .
+docker run --rm -p 127.0.0.1:8080:8080 azure-devops-metrics-dashboard
+```
+
+Abra [localhost:8080](http://localhost:8080) para o dashboard e [localhost:8080/feature-flags](http://localhost:8080/feature-flags) para a fila de revisão. O contêiner executa sem root e escuta na porta 8080. O exemplo publica a porta apenas na interface local.
+
+Para usar dados reais, exporte `AZURE_DEVOPS_PAT` no terminal conforme a próxima seção e passe o nome da variável ao contêiner, sem incluir o valor na imagem nem no comando:
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 \
+  --env AZURE_DEVOPS_PAT \
+  --env AzureDevOps__DemoMode=false \
+  --env AzureDevOps__Organization=minha-organizacao \
+  --env 'AzureDevOps__Project=Meu Projeto' \
+  azure-devops-metrics-dashboard
+```
+
+Se os nomes dos ambientes de produção forem diferentes de `PRD` e `Production`, passe também `AzureDevOps__ProductionEnvironments__0` e `AzureDevOps__ProductionEnvironments__1` como variáveis de ambiente.
+
 ## Conectar ao Azure DevOps Services
 
 A configuração fica na seção `AzureDevOps` do arquivo `Dashboard/appsettings.json` e pode ser sobrescrita por variáveis de ambiente. Use o nome da organização (o segmento depois de `dev.azure.com/`) e o nome ou ID do projeto. Escolha os nomes exatos (sem distinção de maiúsculas) dos ambientes de produção em **Pipelines → Environments**.
