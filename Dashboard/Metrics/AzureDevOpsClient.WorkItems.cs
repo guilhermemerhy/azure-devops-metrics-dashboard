@@ -10,7 +10,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
     private const int WorkItemPageSize = 2000;
     private const int WorkItemBatchSize = 200;
 
-    public async Task<IReadOnlyList<FlagWorkItem>> LoadReviewItemsAsync(string workItemType, CancellationToken cancellationToken)
+    public async Task<FlagReviewItems> LoadReviewItemsAsync(string workItemType, CancellationToken cancellationToken)
     {
         var escapedType = workItemType.Trim().Replace("'", "''", StringComparison.Ordinal);
         var demands = new List<FlagWorkItem>();
@@ -36,7 +36,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         var knownIds = demands.Select(item => item.Id).ToHashSet();
         var parents = demands.Select(item => item.ParentId).OfType<int>()
             .Where(id => !knownIds.Contains(id)).Distinct();
-        return demands.Concat(await ReadWorkItems(parents, cancellationToken)).ToArray();
+        return new(demands, await ReadWorkItems(parents, cancellationToken));
     }
 
     private async Task<List<FlagWorkItem>> ReadWorkItems(IEnumerable<int> ids, CancellationToken cancellationToken)
@@ -45,15 +45,11 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         var url = ApiUrl("wit/workitemsbatch", [], includeProject: false);
         foreach (var batch in ids.Chunk(WorkItemBatchSize))
         {
-            var payload = new
+            var payload = new Dictionary<string, object>
             {
-                ids = batch,
-                fields = new[]
-                {
-                    "System.WorkItemType", "System.Title", "System.State", "System.Parent", "System.TeamProject",
-                    "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.StateChangeDate"
-                },
-                errorPolicy = "omit"
+                ["ids"] = batch,
+                ["$expand"] = "Relations",
+                ["errorPolicy"] = "omit"
             };
             var response = await PostJson<Envelope<WorkItemDto>>(url, payload, cancellationToken);
             result.AddRange(response.Value.Select(ToWorkItem));
@@ -77,13 +73,22 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
             && value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out var date) ? date : null;
         int? parent = dto.Fields.TryGetValue("System.Parent", out var item) && item.ValueKind == JsonValueKind.Number
             && item.TryGetInt32(out var id) ? id : null;
+        var parentLink = dto.Relations?.FirstOrDefault(relation => relation.Rel == "System.LinkTypes.Hierarchy-Reverse");
+        if (parent is null && Uri.TryCreate(parentLink?.Url, UriKind.Absolute, out var parentUrl)
+            && int.TryParse(parentUrl.Segments[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var linkedId))
+            parent = linkedId;
+        string? assignedTo = null;
+        if (dto.Fields.TryGetValue("System.AssignedTo", out var identity) && identity.ValueKind == JsonValueKind.Object
+            && identity.TryGetProperty("displayName", out var displayName) && displayName.ValueKind == JsonValueKind.String)
+            assignedTo = displayName.GetString();
         var project = Uri.EscapeDataString(Text("System.TeamProject") ?? _settings.Project.Trim());
         return new(dto.Id, Text("System.WorkItemType") ?? "", Text("System.Title") ?? "", Text("System.State") ?? "",
             parent, Date("Microsoft.VSTS.Common.ClosedDate"), Date("Microsoft.VSTS.Common.StateChangeDate"),
-            $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}");
+            $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}", assignedTo, parentLink is not null);
     }
 
     private sealed record WorkItemReference(int Id);
     private sealed record WorkItemQueryDto(WorkItemReference[] WorkItems);
-    private sealed record WorkItemDto(int Id, Dictionary<string, JsonElement> Fields);
+    private sealed record WorkItemRelation(string Rel, string? Url);
+    private sealed record WorkItemDto(int Id, Dictionary<string, JsonElement> Fields, WorkItemRelation[]? Relations);
 }

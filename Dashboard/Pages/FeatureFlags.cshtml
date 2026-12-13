@@ -19,7 +19,7 @@
     <section class="intro" aria-labelledby="page-title">
         <p class="eyebrow"><span></span> GESTÃO DE FEATURE FLAGS</p>
         <h1 id="page-title">Feature Flags</h1>
-        <p>Revise as demandas que já podem entrar na fila de remoção de flags.</p>
+        <p>Revise as demandas que já podem entrar na fila de remoção de flags e as que estão abertas sem item pai.</p>
     </section>
 
     <section class="panel flags-rule" aria-labelledby="rule-title">
@@ -51,7 +51,7 @@
             {
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
                     <table class="flag-table">
-                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Item pai</th>
+                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Item pai</th>
                             <th scope="col">Pai fechado em (UTC)</th><th scope="col">Tempo desde o fechamento</th></tr></thead>
                         <tbody>
                         @foreach (var candidate in Model.Candidates)
@@ -68,7 +68,8 @@
                                     }
                                 </th>
                                 <td><span class="flag-state">@candidate.Demand.State</span></td>
-                                <td>
+                                <td>@FeatureFlagsModel.Assignee(candidate.Demand)</td>
+                                <td class="flag-parent">
                                     @if (candidate.Parent.Url is { } parentUrl)
                                     {
                                         <a href="@parentUrl" class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</a>
@@ -80,6 +81,43 @@
                                 </td>
                                 <td><time datetime="@candidate.ParentClosedAt.ToString("O")">@candidate.ParentClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time></td>
                                 <td><span class="flag-age">@candidate.DaysSinceClosed dias</span></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+        <section class="panel repository-panel flag-panel" aria-labelledby="unparented-title">
+            <div class="section-heading">
+                <div><h2 id="unparented-title">Demands abertas sem parent</h2><p>Demandas abertas que não têm vínculo com um item pai.</p></div>
+                <span class="meta">@IndexModel.Count(Model.OpenWithoutParent.Count) @(Model.OpenWithoutParent.Count == 1 ? "demanda" : "demandas")</span>
+            </div>
+            @if (Model.OpenWithoutParent.Count == 0)
+            {
+                <p class="table-empty">Nenhuma demanda aberta sem item pai.</p>
+            }
+            else
+            {
+                <div class="table-scroll" tabindex="0" role="region" aria-labelledby="unparented-title">
+                    <table class="flag-table">
+                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th></tr></thead>
+                        <tbody>
+                        @foreach (var demand in Model.OpenWithoutParent)
+                        {
+                            <tr>
+                                <th scope="row">
+                                    @if (demand.Url is { } demandUrl)
+                                    {
+                                        <a href="@demandUrl" class="flag-work-item"><span>#@demand.Id</span> @demand.Title</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="flag-work-item"><span>#@demand.Id</span> @demand.Title</span>
+                                    }
+                                </th>
+                                <td><span class="flag-state">@demand.State</span></td>
+                                <td>@FeatureFlagsModel.Assignee(demand)</td>
                             </tr>
                         }
                         </tbody>

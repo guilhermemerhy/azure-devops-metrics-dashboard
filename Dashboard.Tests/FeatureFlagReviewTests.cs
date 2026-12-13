@@ -57,4 +57,26 @@ public sealed class FeatureFlagReviewTests
 
     private static FlagWorkItem Item(int id, string type, string state, int? parent, DateTimeOffset? closed = null,
         DateTimeOffset? stateChanged = null) => new(id, type, $"Item {id}", state, parent, closed, stateChanged, null);
+
+    [Fact]
+    public void ListsOnlyOpenDemandsWithNoParentLink()
+    {
+        var items = new[]
+        {
+            Item(2, "Demand", "Active", null) with { AssignedTo = "Ana Ribeiro" },
+            Item(1, "demand", "New", null),
+            Item(3, "Demand", " closed ", null),
+            Item(4, "Demand", "Removed", null),
+            Item(5, "Demand", "Active", 999),
+            Item(6, "Demand", "Active", null) with { HasParentLink = true },
+            Item(7, "Bug", "Active", null),
+            Item(8, "Demand", "", null),
+            Item(9, "Demand", "Done", null)
+        };
+        var options = new FeatureFlagsOptions { ClosedStates = ["Closed", "done"] };
+
+        Assert.Collection(FeatureFlagReview.SelectOpenWithoutParent(items, options),
+            demand => { Assert.Equal(1, demand.Id); Assert.Null(demand.AssignedTo); },
+            demand => { Assert.Equal(2, demand.Id); Assert.Equal("Ana Ribeiro", demand.AssignedTo); });
+    }
 }

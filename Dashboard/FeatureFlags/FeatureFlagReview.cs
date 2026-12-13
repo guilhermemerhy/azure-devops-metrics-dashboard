@@ -8,13 +8,16 @@ public sealed class FeatureFlagsOptions
 }
 
 public sealed record FlagWorkItem(int Id, string Type, string Title, string State, int? ParentId,
-    DateTimeOffset? ClosedDate, DateTimeOffset? StateChangeDate, string? Url);
+    DateTimeOffset? ClosedDate, DateTimeOffset? StateChangeDate, string? Url, string? AssignedTo = null,
+    bool HasParentLink = false);
 
 public sealed record FlagCandidate(FlagWorkItem Demand, FlagWorkItem Parent, DateTimeOffset ParentClosedAt, int DaysSinceClosed);
 
+public sealed record FlagReviewItems(IReadOnlyList<FlagWorkItem> Demands, IReadOnlyList<FlagWorkItem> Parents);
+
 public interface IFeatureFlagSource
 {
-    Task<IReadOnlyList<FlagWorkItem>> LoadReviewItemsAsync(string workItemType, CancellationToken cancellationToken);
+    Task<FlagReviewItems> LoadReviewItemsAsync(string workItemType, CancellationToken cancellationToken);
 }
 
 public static class FeatureFlagReview
@@ -36,5 +39,17 @@ public static class FeatureFlagReview
                 candidates.Add(new(demand, parent, closedAt, (int)age.TotalDays));
         }
         return candidates.OrderBy(candidate => candidate.ParentClosedAt).ThenBy(candidate => candidate.Demand.Id).ToArray();
+    }
+
+    public static IReadOnlyList<FlagWorkItem> SelectOpenWithoutParent(IEnumerable<FlagWorkItem> demands, FeatureFlagsOptions options)
+    {
+        var closedStates = options.ClosedStates.Select(state => state.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        closedStates.Add("Removed");
+        return demands.Where(demand => string.Equals(demand.Type, options.WorkItemType.Trim(), StringComparison.OrdinalIgnoreCase)
+                && demand.ParentId is null && !demand.HasParentLink
+                && !string.IsNullOrWhiteSpace(demand.State) && !closedStates.Contains(demand.State.Trim()))
+            .DistinctBy(demand => demand.Id)
+            .OrderBy(demand => demand.Id)
+            .ToArray();
     }
 }

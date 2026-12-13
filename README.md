@@ -94,7 +94,12 @@ As metas podem ser configuradas em `PullRequestGoals` no appsettings, ou com `Pu
 
 ## Aba Feature Flags
 
-A lista é de revisão, não remove flags nem altera work items. Por padrão, inclui todos os `Demand` cujo pai direto está atualmente em `Closed` e cujo fechamento ocorreu há **mais de 15 dias** (não exatamente 15). Se `Microsoft.VSTS.Common.ClosedDate` estiver ausente, usa `Microsoft.VSTS.Common.StateChangeDate`. Demandas sem pai legível ou sem data válida não são incluídas; o estado da própria demanda não é um filtro.
+A aba é de revisão, não remove flags nem altera work items. Ela tem duas listas:
+
+- **Lista de remoção de feature flags:** por padrão, inclui todos os `Demand` cujo pai direto está atualmente em `Closed` e cujo fechamento ocorreu há **mais de 15 dias** (não exatamente 15). Se `Microsoft.VSTS.Common.ClosedDate` estiver ausente, usa `Microsoft.VSTS.Common.StateChangeDate`. Demandas sem pai legível ou sem data válida não são incluídas; o estado da própria demanda não é um filtro.
+- **Demands abertas sem parent:** inclui os itens do tipo configurado sem vínculo com um pai e cujo estado não é `Removed` nem um dos configurados em `ClosedStates` (`Closed` por padrão). Uma demanda com vínculo a um pai inacessível não é considerada sem pai.
+
+As duas listas mostram o nome da pessoa atribuída à demanda (`System.AssignedTo`) ou **Não atribuído** quando o campo está vazio.
 
 Os critérios ficam em `FeatureFlags` no appsettings: `WorkItemType`, `ClosedStates` e `DaysThreshold`. Você também pode usar `FeatureFlags__WorkItemType`, `FeatureFlags__ClosedStates__0` (outros estados em índices adicionais) e `FeatureFlags__DaysThreshold`. No modo demonstração a aba tem exemplos fictícios.
 

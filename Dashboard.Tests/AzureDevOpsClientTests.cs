@@ -50,14 +50,19 @@ public sealed class AzureDevOpsClientTests
         var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions { Organization = "org", Project = "Meu Projeto" }));
 
         var items = await source.LoadReviewItemsAsync("Demand", CancellationToken.None);
-        var result = FeatureFlagReview.Select(items, new FeatureFlagsOptions { ClosedStates = ["Closed"] },
+        var options = new FeatureFlagsOptions { ClosedStates = ["Closed"] };
+        var result = FeatureFlagReview.Select(items.Demands.Concat(items.Parents), options,
             new DateTimeOffset(2025, 3, 25, 0, 0, 0, TimeSpan.Zero));
 
         var candidate = Assert.Single(result);
         Assert.Equal(5, candidate.Demand.Id);
+        Assert.Equal("Ana Ribeiro", candidate.Demand.AssignedTo);
         Assert.Equal(52, candidate.Parent.Id);
         Assert.Equal("https://dev.azure.com/org/Projeto%20Pai/_workitems/edit/52", candidate.Parent.Url);
         Assert.Equal(21, candidate.DaysSinceClosed);
+        var withoutParent = Assert.Single(FeatureFlagReview.SelectOpenWithoutParent(items.Demands, options));
+        Assert.Equal(6, withoutParent.Id);
+        Assert.Null(withoutParent.AssignedTo);
     }
 
     private sealed class AzureFixture : HttpMessageHandler
@@ -82,15 +87,21 @@ public sealed class AzureDevOpsClientTests
                     Assert.Equal(HttpMethod.Post, request.Method);
                     var wiql = await request.Content!.ReadAsStringAsync(cancellationToken);
                     Assert.Contains("[System.WorkItemType] = 'Demand'", wiql.Replace("\\u0027", "'", StringComparison.OrdinalIgnoreCase));
-                    return Json("""{"workItems":[{"id":5}]}""");
+                    return Json("""{"workItems":[{"id":5},{"id":6}]}""");
                 case "wit/workitemsbatch":
                     Assert.Equal(HttpMethod.Post, request.Method);
                     using (var batch = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)))
                     {
                         var itemId = batch.RootElement.GetProperty("ids")[0].GetInt32();
+                        Assert.Equal("Relations", batch.RootElement.GetProperty("$expand").GetString());
                         return itemId switch
                         {
-                            5 => Json("""{"value":[{"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.State":"Active","System.Parent":52,"System.TeamProject":"Meu Projeto"}}]}"""),
+                            5 => Json("""
+                                {"value":[
+                                  {"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.State":"Active","System.TeamProject":"Meu Projeto","System.AssignedTo":{"displayName":"Ana Ribeiro"}},"relations":[{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
+                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand B","System.State":"New"},"relations":[{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]}
+                                ]}
+                                """),
                             52 => Json("""{"value":[{"id":52,"fields":{"System.WorkItemType":"Feature","System.Title":"Feature pai","System.State":"Closed","Microsoft.VSTS.Common.StateChangeDate":"2025-03-04T00:00:00Z","System.TeamProject":"Projeto Pai"}}]}"""),
                             _ => throw new InvalidOperationException("Work item inesperado")
                         };

@@ -124,7 +124,8 @@ td { font-variant-numeric: tabular-nums; }
 .flag-panel { margin-top: 21px; }
 .flag-table, .flag-table th:first-child { text-align: left; }
 .flag-table th, .flag-table td { padding: 13px 15px; }
-.flag-table tbody th, .flag-table tbody td:nth-child(3) { white-space: normal; min-width: 165px; }
+.flag-table tbody th, .flag-table tbody .flag-parent { white-space: normal; min-width: 165px; }
+.flag-table td:nth-child(3) { white-space: normal; }
 .flag-work-item { font-weight: 600; }
 .flag-work-item span { color: #3457ad; margin-right: 4px; font-size: 12px; }
 a.flag-work-item:hover { text-decoration: underline; }
