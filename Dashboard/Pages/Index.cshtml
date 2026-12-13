@@ -21,12 +21,15 @@
             ("clock", "Tempo médio em aberto", IndexModel.Duration(metrics.Totals.AverageOpenHours, "h"), "PRs fechados no período"),
             ("lines", "Linhas alteradas por PR", IndexModel.Duration(metrics.Totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
             ("build", "Duração média de build", IndexModel.Duration(metrics.Totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
-            ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys YAML bem-sucedidos")
+            ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys YAML bem-sucedidos"),
+            ("clock", "Lead time de mudanças (DORA)", IndexModel.Duration(metrics.Totals.MedianLeadTimeHours, "h"),
+                $"Mediana • média: {IndexModel.Duration(metrics.Totals.AverageLeadTimeHours, "h")} • {IndexModel.Count(metrics.Totals.DeployedPullRequests)} PRs")
         };
     var chartData = metrics is null ? null : JsonSerializer.Serialize(new
     {
         trend = metrics.Trend.Select(x => new { x.Label, x.Values }),
-        rank = metrics.ActivityRanking.Take(8).Select(x => new { x.Repository.Name, x.Values.Pushes })
+        rank = metrics.ActivityRanking.Take(8).Select(x => new { x.Repository.Name, x.Values.Pushes }),
+        goals = Model.Goals
     }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 }
 <!doctype html>
@@ -52,10 +55,16 @@
 <partial name="_Topbar" model="navigation" />
 
 <main class="shell">
-    <section class="intro" aria-labelledby="page-title">
+    <section class="intro dashboard-intro" aria-labelledby="page-title">
+        <div>
         <p class="eyebrow"><span></span> OBSERVABILIDADE DE ENGENHARIA</p>
         <h1 id="page-title">Métricas de engenharia</h1>
         <p>Acompanhe pull requests, atividade dos repositórios, builds e deploys do Azure DevOps.</p>
+        </div>
+        @if (metrics is not null)
+        {
+            <a class="goal-shortcut" href="#metas-pr">Ver metas de PR ↓</a>
+        }
     </section>
 
     <section class="panel filters" aria-labelledby="filters-title">
@@ -143,6 +152,8 @@
                         <option value="pushes">Pushes</option>
                         <option value="averageBuildMinutes">Duração média de build</option>
                         <option value="deployments" disabled="@(!Model.ProductionAvailable)">Deploys em PRD</option>
+                        <option value="medianLeadTimeHours" disabled="@(!Model.ProductionAvailable)">Lead time DORA · mediana</option>
+                        <option value="averageLeadTimeHours" disabled="@(!Model.ProductionAvailable)">Lead time DORA · média</option>
                     </select>
                 </div>
                 <div class="chart-canvas" id="trend-region"><canvas id="trend-chart" role="img" aria-label="Tendência de PRs abertos"></canvas></div>
@@ -162,6 +173,8 @@
             </article>
         </section>
 
+        <partial name="_PullRequestGoals" model="Model.Goals" />
+
         <section class="panel repository-panel" aria-labelledby="repository-title">
             <div class="section-heading">
                 <div><h2 id="repository-title">Por repositório</h2><p>Compare os indicadores de cada repositório.</p></div>
@@ -177,6 +190,7 @@
                         <thead><tr>
                             <th scope="col">Repositório</th><th scope="col">PRs abertos</th><th scope="col">PRs completados</th>
                             <th scope="col">Tempo em aberto</th><th scope="col">Média de linhas por PR</th><th scope="col">Duração de build</th><th scope="col">Pushes</th><th scope="col">Deploys em PRD</th>
+                            <th scope="col">Lead time DORA (mediana)</th>
                         </tr></thead>
                         <tbody>
                         @foreach (var row in metrics.Repositories)
@@ -190,6 +204,7 @@
                                 <td>@IndexModel.Duration(row.Values.AverageBuildMinutes, "min")</td>
                                 <td>@IndexModel.Count(row.Values.Pushes)</td>
                                 <td>@(Model.ProductionAvailable ? IndexModel.Count(row.Values.Deployments) : "—")</td>
+                                <td>@IndexModel.Duration(row.Values.MedianLeadTimeHours, "h")</td>
                             </tr>
                         }
                         </tbody>
@@ -211,6 +226,7 @@
     <script id="chart-data" type="application/json">@Html.Raw(chartData)</script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@@4.4.9/dist/chart.umd.min.js" integrity="sha384-b0GXujLkk9eYYSmcSfoyZbfyElGAQnDyY0skCHSG6w3JgTMFnz11ggrTAr7seu9f" crossorigin="anonymous" defer></script>
     <script src="~/js/dashboard.js" asp-append-version="true" defer></script>
+    <script src="~/js/pr-goals.js" asp-append-version="true" defer></script>
 }
 </body>
 </html>

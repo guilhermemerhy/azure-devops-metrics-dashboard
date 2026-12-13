@@ -12,6 +12,11 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
 CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
 
 builder.Services.AddRazorPages();
+builder.Services.AddOptions<PullRequestGoalOptions>()
+    .BindConfiguration("PullRequestGoals")
+    .Validate(o => o.SizeLines > 0 && double.IsFinite(o.ReviewHours) && o.ReviewHours > 0
+        && double.IsFinite(o.LifecycleHours) && o.LifecycleHours > 0, "Configure metas de PR positivas.")
+    .ValidateOnStart();
 builder.Services.AddOptions<AzureDevOpsOptions>()
     .BindConfiguration("AzureDevOps")
     .Validate(o => o.DemoMode || (!string.IsNullOrWhiteSpace(o.Organization)

@@ -7,7 +7,8 @@ using Microsoft.Extensions.Options;
 
 namespace Dashboard.Pages;
 
-public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptions<AzureDevOpsOptions> options, ILogger<IndexModel> logger) : PageModel
+public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptions<AzureDevOpsOptions> options,
+    IOptions<PullRequestGoalOptions> goalOptions, ILogger<IndexModel> logger) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? Inicio { get; set; }
     [BindProperty(SupportsGet = true)] public string? Fim { get; set; }
@@ -18,6 +19,7 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
     public bool DemoMode => options.Value.DemoMode;
     public bool ProductionAvailable { get; private set; }
     public DashboardMetrics? Metrics { get; private set; }
+    public IReadOnlyList<PullRequestGoal> Goals { get; private set; } = [];
     public IReadOnlyList<Repository> Repositories { get; private set; } = [];
     public string? Error { get; private set; }
     public string? Notice { get; private set; }
@@ -67,6 +69,7 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
             }
 
             Metrics = MetricsCalculator.Calculate(data, query);
+            Goals = PullRequestGoals.Calculate(data, query, goalOptions.Value);
             ProductionAvailable = data.ProductionEnvironmentFound;
             if (!data.ProductionEnvironmentFound)
                 Notice = "Nenhum ambiente YAML corresponde aos nomes de produção configurados. Não há dados de deploy em PRD para exibir.";

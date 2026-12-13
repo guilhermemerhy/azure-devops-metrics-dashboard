@@ -13,10 +13,14 @@ public sealed record MetricsQuery(DateOnly From, DateOnly To, Granularity Granul
 }
 
 public sealed record Repository(string Id, string Name);
-public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status, int? LinesChanged = null);
+public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status,
+    int? LinesChanged = null, string? TargetBranch = null, string? MergeCommit = null, double? LeadTimeHours = null, double? ReviewHours = null)
+{
+    public bool IsCompleted => string.Equals(Status, "completed", StringComparison.OrdinalIgnoreCase);
+}
 public sealed record Push(string RepositoryId, DateTimeOffset At);
 public sealed record BuildRun(string RepositoryId, DateTimeOffset Started, DateTimeOffset Finished);
-public sealed record Deployment(string? RepositoryId, DateTimeOffset Finished);
+public sealed record Deployment(string? RepositoryId, DateTimeOffset Finished, string? SourceBranch = null, string? SourceCommit = null);
 
 public sealed record SourceData(
     IReadOnlyList<Repository> Repositories,

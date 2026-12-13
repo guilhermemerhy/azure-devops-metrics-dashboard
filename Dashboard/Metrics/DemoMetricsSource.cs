@@ -42,8 +42,16 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                     var outcome = random.Next(10);
                     var open = outcome == 0 || closed > now;
                     if (created <= now)
-                        prs.Add(new(repo, created, open ? null : closed, open ? "active" : outcome == 1 ? "abandoned" : "completed",
-                            new Random(ordinal * 127 + index * 11 + i).Next(8, 520)));
+                    {
+                        var detail = new Random(ordinal * 127 + index * 11 + i);
+                        var branch = detail.Next(10) switch { 0 => "refs/heads/develop", 1 => "refs/heads/master", _ => "refs/heads/main" };
+                        var leadTime = detail.Next(2, 54);
+                        var review = Math.Min((closed - created).TotalHours, detail.Next(2, 40));
+                        var completed = !open && outcome != 1;
+                        prs.Add(new(repo, created, open ? null : closed, open ? "active" : completed ? "completed" : "abandoned",
+                            detail.Next(8, 520), branch, LeadTimeHours: completed && DoraLeadTime.IsProductionBranch(branch)
+                                && closed.AddHours(leadTime) <= now ? leadTime : null, ReviewHours: completed ? review : null));
+                    }
                 }
                 for (var i = 0; i < (activity + 1) / 2; i++)
                 {

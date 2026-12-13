@@ -40,9 +40,11 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             .Where(p => repositoryIds.Contains(p.Repository.Id)).ToArray();
         var measured = TranslatePullRequests(pullRequests, query, cancellationToken);
         await Task.WhenAll(deployments, measured);
+        var prsWithLeadTimes = await DoraLeadTime.MeasureAsync(measured.Result, deployments.Result, query,
+            BuildContainsCommit, cancellationToken);
         return new SourceData(
             repositories,
-            measured.Result,
+            prsWithLeadTimes,
             pushes.Result,
             builds.Result.Where(b => b.Repository is { Type: "TfsGit" } r && repositoryIds.Contains(r.Id)
                 && b.StartTime.HasValue && b.FinishTime.HasValue)
@@ -104,7 +106,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             var history = await ReadPages<DeploymentDto>($"distributedtask/environments/{environment.Id}/environmentdeploymentrecords",
                 [], PageKind.Token, token, "top");
             records.AddRange(history.DistinctBy(d => d.Id)
-                .Where(d => d.FinishTime is { } end && query.Contains(end) && SameId(d.Result, "succeeded")));
+                .Where(d => d.FinishTime is { } end && end >= query.Start && SameId(d.Result, "succeeded")));
         }
 
         var byId = builds.DistinctBy(b => b.Id).ToDictionary(b => b.Id);
@@ -127,7 +129,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
                 && (record.PlanId is not { } expected || !PlanIds(owner).Any() || PlanIds(owner).Contains(expected)))
                 build = owner;
             return new Deployment(build?.Repository is { Type: "TfsGit" } repository ? repository.Id : null,
-                record.FinishTime!.Value);
+                record.FinishTime!.Value, build?.SourceBranch, build?.SourceVersion);
         }).ToArray();
     }
 
@@ -190,13 +192,16 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     private sealed record Envelope<T>(T[] Value);
     private sealed record GitRepository(string Id, string Name, bool? IsDisabled);
     private sealed record PullRequestDto(int PullRequestId, GitRepository Repository, DateTimeOffset CreationDate,
-        DateTimeOffset? ClosedDate, string Status, bool? SupportsIterations, ForkDto? ForkSource);
+        DateTimeOffset? ClosedDate, string Status, bool? SupportsIterations, ForkDto? ForkSource,
+        string? TargetRefName, CommitRefDto? LastMergeCommit, IdentityDto? CreatedBy);
+    private sealed record CommitRefDto(string? CommitId);
+    private sealed record IdentityDto(string? Id);
     private sealed record ForkDto(GitRepository? Repository);
     private sealed record PushDto(int PushId, DateTimeOffset Date);
     private sealed record PlanDto(Guid? PlanId);
     private sealed record BuildRepository(string Id, string Type);
     private sealed record BuildDto(int Id, BuildRepository? Repository, DateTimeOffset? StartTime, DateTimeOffset? FinishTime,
-        PlanDto? OrchestrationPlan, PlanDto[]? Plans);
+        PlanDto? OrchestrationPlan, PlanDto[]? Plans, string? SourceBranch, string? SourceVersion);
     private sealed record EnvironmentDto(int Id, string Name);
     private sealed record OwnerDto(int Id);
     private sealed record DeploymentDto(int Id, DateTimeOffset? FinishTime, string? Result, OwnerDto? Owner, Guid? PlanId);

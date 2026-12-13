@@ -1,0 +1,33 @@
+@model IReadOnlyList<PullRequestGoal>
+<section class="pr-goals" id="metas-pr" aria-labelledby="goals-title">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow"><span></span> QUALIDADE DO FLUXO</p>
+            <h2 id="goals-title">Metas de PR</h2>
+            <p>Veja quantos dos pull requests mesclados atingiram as metas.</p>
+        </div>
+    </div>
+    <div class="goals-legend" aria-label="Legenda">
+        <span><i class="goal-met"></i> Atingiu a meta</span>
+        <span><i class="goal-missed"></i> Fora da meta</span>
+        @if (Model.Any(g => g.Measured < g.Merged))
+        {
+            <span><i class="goal-unknown"></i> Sem medição</span>
+        }
+    </div>
+    <div class="goal-grid">
+        @foreach (var goal in Model)
+        {
+            <article class="panel goal-card">
+                <h3>@goal.Title</h3>
+                <p>Meta: @goal.Target</p>
+                <div class="goal-score"><strong>@(goal.PercentMet is { } percent ? $"{percent:N0}%" : "—")</strong><span>atingiram a meta</span></div>
+                @if (goal.Measured < goal.Merged)
+                {
+                    <p class="goal-coverage">@IndexModel.Count(goal.Measured) de @IndexModel.Count(goal.Merged) PRs medidos</p>
+                }
+                <div class="goal-canvas"><canvas id="goal-@goal.Key" role="img" aria-label="@goal.Title: PRs mesclados por período"></canvas></div>
+            </article>
+        }
+    </div>
+</section>

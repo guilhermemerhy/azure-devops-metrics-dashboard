@@ -26,7 +26,10 @@ public sealed class AzureDevOpsClientTests
 
         var data = await source.LoadAsync(query, CancellationToken.None);
 
-        Assert.Equal(4, Assert.Single(data.PullRequests).LinesChanged);
+        var pr = Assert.Single(data.PullRequests);
+        Assert.Equal(4, pr.LinesChanged);
+        Assert.Equal(2, pr.LeadTimeHours);
+        Assert.Equal(21, pr.ReviewHours);
         Assert.Single(data.Pushes);
         Assert.Empty(data.Builds);
         Assert.True(data.ProductionEnvironmentFound);
@@ -95,6 +98,24 @@ public sealed class AzureDevOpsClientTests
                 case "git/repositories/api/pullRequests/7/iterations":
                     rows = """{"id":2},{"id":1}""";
                     break;
+                case "git/repositories/api/diffs/commits":
+                    Assert.Equal("merged", query["baseVersion"]);
+                    Assert.Equal("descendant", query["targetVersion"]);
+                    return Json("""{"commonCommit":"merged"}""");
+                case "git/repositories/api/pullRequests/7/threads":
+                    return Json("""
+                        {"value":[
+                            {"comments":[
+                                {"commentType":"text","author":{"id":"author"},"publishedDate":"2025-03-02T09:00:00Z"},
+                                {"commentType":"text","author":{"id":"reviewer"},"publishedDate":"2025-03-03T09:00:00Z"}
+                            ]},
+                            {"publishedDate":"2025-03-04T06:00:00Z","properties":{
+                                "CodeReviewThreadType":{"$value":"VoteUpdate"},
+                                "CodeReviewVotedByTfId":{"$value":"reviewer"},
+                                "CodeReviewVoteResult":{"$value":"10"}
+                            }}
+                        ]}
+                        """);
                 case "git/repositories/api/pullRequests/7/iterations/2/changes":
                     Assert.Equal("0", query["$compareTo"]);
                     return query["$skip"] == "0"
@@ -112,7 +133,7 @@ public sealed class AzureDevOpsClientTests
                 case "git/pullrequests":
                     Assert.Equal("api", query["searchCriteria.repositoryId"]);
                     rows = query["$skip"] == "0"
-                        ? """{"pullRequestId":7,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","closedDate":"2025-03-04T08:00:00Z","status":"completed"}"""
+                        ? """{"pullRequestId":7,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","closedDate":"2025-03-04T08:00:00Z","status":"completed","targetRefName":"refs/heads/main","lastMergeCommit":{"commitId":"merged"},"createdBy":{"id":"author"}}"""
                         : "";
                     break;
                 case "git/repositories/api/pushes":
@@ -130,7 +151,7 @@ public sealed class AzureDevOpsClientTests
                     break;
                 case "build/builds":
                     rows = query.TryGetValue("buildIds", out var ids) && ids == "42"
-                        ? """{"id":42,"repository":{"id":"api","type":"TfsGit"},"finishTime":"2025-03-16T08:00:00Z","orchestrationPlan":{"planId":"1550a934-a78e-4ef3-91ad-4e4a77b55d90"}}"""
+                        ? """{"id":42,"repository":{"id":"api","type":"TfsGit"},"finishTime":"2025-03-16T08:00:00Z","sourceBranch":"refs/heads/main","sourceVersion":"descendant","orchestrationPlan":{"planId":"1550a934-a78e-4ef3-91ad-4e4a77b55d90"}}"""
                         : "";
                     break;
                 default:

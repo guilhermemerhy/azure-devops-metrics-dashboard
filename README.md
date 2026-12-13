@@ -1,10 +1,10 @@
 # Métricas de engenharia · Azure DevOps
 
-Dashboard em ASP.NET Core 8 (Razor Pages) para acompanhar pull requests, atividade Git, builds, deploys em produção e revisar candidatas à remoção de feature flags. A interface é em português. Filtre por datas e digite o nome para selecionar um ou mais repositórios; sem seleção, todos são incluídos. Agrupe a tendência por dia, semana ou mês.
+Dashboard em ASP.NET Core 10 (Razor Pages) para acompanhar pull requests, atividade Git, builds, deploys em produção e revisar candidatas à remoção de feature flags. A interface é em português. Filtre por datas e digite o nome para selecionar um ou mais repositórios; sem seleção, todos são incluídos. Agrupe a tendência por dia, semana ou mês.
 
 ## Executar em demonstração
 
-Instale o [SDK do .NET 8](https://dotnet.microsoft.com/download/dotnet/8.0). Na raiz do projeto:
+Instale o [SDK do .NET 10](https://dotnet.microsoft.com/download/dotnet/10.0). Na raiz do projeto:
 
 ```sh
 dotnet run --project Dashboard --urls http://localhost:5000
@@ -50,10 +50,23 @@ A conta do PAT também precisa ter acesso ao projeto, aos repositórios, aos pip
 | Repositórios mais alterados | O gráfico exibe até oito repositórios com mais operações de Git push no período (não linhas modificadas nem número de commits). |
 | Duração média de build | Minutos entre início e término de execuções concluídas no período, sem o tempo em fila, atribuídas ao repositório primário Azure Repos Git do build. |
 | Deploys em PRD | Registros de deploy YAML com status `succeeded` e término no período nos ambientes configurados. Cada registro bem-sucedido conta uma vez. Releases clássicos não são incluídos. |
+| Lead time de mudanças (DORA) | Mediana e média das horas entre a mesclagem do PR e o fim da primeira entrega bem-sucedida em PRD que incluiu a alteração. O cartão informa o número de PRs medidos. |
 
 Os deploys são associados ao repositório primário do build por meio do plano ou da execução proprietária. Deploys sem associação conhecida entram apenas no total com **Todos os repositórios**. Se nenhum ambiente configurado for encontrado, a métrica de PRD aparece como indisponível. As médias gerais são ponderadas pelo número de eventos, não pela quantidade de repositórios. As datas são inclusivas, em UTC, e o intervalo é de até 366 dias. A semana começa na segunda-feira.
 
 A média de linhas usa a API de iterações e alterações do PR (`$compareTo=0`) e busca os blobs necessários para calcular o diff por linha. Arquivos binários, ponteiros Git LFS, links simbólicos e submódulos não contam. São considerados textos UTF-8 ou com BOM, ignorando diferenças apenas no terminador de linha. PRs sem diff acessível ou acima dos limites de cálculo (500 arquivos, 1 MiB por blob ou mais de 4.000 edições em um arquivo com mudanças dos dois lados após aparar prefixo e sufixo comuns) ficam fora da média; o dashboard indica a cobertura. PRs medidos com zero linhas alteradas entram na média.
+
+Para o lead time DORA, o intervalo e os agrupamentos seguem a **data de mesclagem**. São considerados apenas PRs concluídos destinados a `refs/heads/main` ou `refs/heads/master`. O deploy também precisa vir de um build de uma dessas branches, no mesmo repositório primário, cujo commit de origem seja o commit de mesclagem (`lastMergeCommit`) ou um descendente comprovado pelo commit comum na API Git. A primeira entrega pode ocorrer depois do fim do intervalo selecionado. PRs sem deploy comprovado não entram na mediana nem na média. Artefatos de outro repositório, releases clássicos e alterações replicadas por cherry-pick que não preservam o commit não são correlacionados.
+
+## Metas de PR
+
+Os três gráficos usam os PRs mesclados no período e os mesmos filtros do dashboard. Cinza indica meta atingida; laranja, fora da meta. PRs sem medição ficam em uma categoria separada e não entram no denominador do percentual.
+
+- **PR Size:** até 400 linhas alteradas (adições mais remoções, com a mesma regra do diff acima).
+- **PR Review Time:** menos de 24 horas. Estimado do primeiro comentário ou voto não neutro de alguém que não seja o autor até o último voto positivo registrado antes do merge. Se o voto positivo for o único evento observável, o início é a criação do PR. Sem voto positivo com data, a duração não é estimada.
+- **PR Lifecycle:** menos de 48 horas entre criação e mesclagem.
+
+As metas podem ser configuradas em `PullRequestGoals` no appsettings, ou com `PullRequestGoals__SizeLines`, `PullRequestGoals__ReviewHours` e `PullRequestGoals__LifecycleHours`.
 
 ## Aba Feature Flags
 

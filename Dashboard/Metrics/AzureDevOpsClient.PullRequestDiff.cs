@@ -18,10 +18,13 @@ public sealed partial class AzureDevOpsClient
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (index, ct) =>
             {
                 var pr = pulls[index];
-                var lines = query.Contains(pr.CreationDate) && pr.SupportsIterations != false
+                var mergedInPeriod = SameId(pr.Status, "completed") && pr.ClosedDate is { } closed && query.Contains(closed);
+                var lines = (query.Contains(pr.CreationDate) || mergedInPeriod) && pr.SupportsIterations != false
                     ? await GetChangedLines(pr, ct)
                     : null;
-                results[index] = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status, lines);
+                var review = mergedInPeriod ? await GetReviewHours(pr, ct) : null;
+                results[index] = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status, lines,
+                    pr.TargetRefName, pr.LastMergeCommit?.CommitId, ReviewHours: review);
             });
         return results;
     }
