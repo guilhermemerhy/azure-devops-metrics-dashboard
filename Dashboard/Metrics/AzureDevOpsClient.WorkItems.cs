@@ -19,7 +19,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
 
         while (true)
         {
-            var statement = FormattableString.Invariant($"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = '{escapedType}' AND [System.Id] > {lastId} ORDER BY [System.Id] ASC");
+            var statement = FormattableString.Invariant($"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = '{escapedType}' AND ([System.Tags] CONTAINS 'feature' OR [System.Tags] CONTAINS 'ff' OR [System.Title] CONTAINS 'feature' OR [System.Title] CONTAINS 'ff') AND [System.Id] > {lastId} ORDER BY [System.Id] ASC");
             var page = await PostJson<WorkItemQueryDto>(wiql, new { query = statement }, cancellationToken);
             var references = page.WorkItems ?? [];
             var ids = references.OfType<WorkItemReference>().Select(item => item.Id).ToArray();
@@ -28,7 +28,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
             var next = ids.Max();
             if (next <= lastId)
                 throw new JsonException("O Azure DevOps repetiu uma página de work items.");
-            demands.AddRange(await ReadWorkItems(ids, cancellationToken));
+            demands.AddRange((await ReadWorkItems(ids, cancellationToken)).Where(FeatureFlagReview.IsFeatureFlag));
             if (references.Length < WorkItemPageSize)
                 break;
             lastId = next;
@@ -86,7 +86,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         var project = Uri.EscapeDataString(Text("System.TeamProject") ?? _settings.Project.Trim());
         return new(dto.Id, Text("System.WorkItemType") ?? "", Text("System.Title") ?? "", Text("System.State") ?? "",
             parent, Date("Microsoft.VSTS.Common.ClosedDate"), Date("Microsoft.VSTS.Common.StateChangeDate"),
-            $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}", assignedTo, parentLink is not null);
+            $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}", assignedTo, parentLink is not null, Text("System.Tags"));
     }
 
     private sealed record WorkItemReference(int Id);

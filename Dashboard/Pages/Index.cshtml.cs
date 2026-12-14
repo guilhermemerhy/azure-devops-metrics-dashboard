@@ -19,6 +19,7 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
     public bool DemoMode => options.Value.DemoMode;
     public bool ProductionAvailable { get; private set; }
     public DashboardMetrics? Metrics { get; private set; }
+    public DeliveryActivity? Delivery { get; private set; }
     public IReadOnlyList<PullRequestGoal> Goals { get; private set; } = [];
     public IReadOnlyList<StalePullRequest> StaleRequests { get; private set; } = [];
     public int StaleDays => flowOptions.Value.StaleDays;
@@ -71,6 +72,7 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
             }
 
             Metrics = MetricsCalculator.Calculate(data, query, options.Value.RemediationBranchPrefixes);
+            Delivery = DeliveryActivity.Select(data, query);
             Goals = PullRequestGoals.Calculate(data, query, goalOptions.Value);
             StaleRequests = StalePullRequests.Select(data, query, clock.GetUtcNow(), StaleDays);
             ProductionAvailable = data.ProductionEnvironmentFound;

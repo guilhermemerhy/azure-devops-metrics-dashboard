@@ -92,6 +92,18 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .chart-heading select { width: min(100%, 240px); max-width: 48%; min-height: 33px; }
 .chart-canvas { position: relative; height: 250px; margin-top: auto; }
 .chart-empty { color: var(--muted); font-size: 13px; padding: 24px 0; }
+.delivery-section { margin-top: 24px; }
+.delivery-tables { display: grid; gap: 14px; margin-top: 14px; }
+.delivery-tables .table-scroll, .approver-scroll { max-height: 360px; overflow: auto; }
+.delivery-tables thead { position: sticky; top: 0; }
+.delivery-tables small { display: block; color: var(--muted); }
+.delivery-tables a { color: #335eea; }
+.page-loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(23 37 64 / .28); }
+.page-loading[hidden] { display: none; }
+.page-loading-box { display: flex; align-items: center; gap: 12px; margin: 16px; padding: 17px 20px; border-radius: 12px; background: #fff; font-weight: 650; }
+.page-spinner { width: 21px; height: 21px; border: 3px solid #dce6fb; border-top-color: #335eea; border-radius: 50%; animation: page-spin .8s linear infinite; }
+@keyframes page-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .page-spinner { animation: none; } }
 .flow-section { margin-top: 30px; }
 .pr-goals { margin-top: 17px; }
 .pr-goals .section-heading { margin-bottom: 9px; }

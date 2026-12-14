@@ -110,14 +110,20 @@ As metas podem ser configuradas em `PullRequestGoals` no appsettings, ou com `Pu
 
 A lista mostra os PRs ainda ativos dos repositórios selecionados, criados no intervalo escolhido e abertos há **mais de 7 dias**, do mais antigo ao mais recente. A idade é calculada da criação até o momento da consulta; o agrupamento dos gráficos não altera a lista. Configure o limite em `PullRequestFlow:StaleDays` ou na variável `PullRequestFlow__StaleDays`. Os PRs reais incluem um link para o Azure DevOps.
 
+## Entregas e aprovadores
+
+A seção **Deploys em produção e PRs completados** compara deploys bem-sucedidos e PRs completados por dia, semana ou mês. Mostra também até 50 tentativas recentes de deploy (incluindo falhas) e 50 PRs completados, respeitando o período e o filtro de repositório.
+
+O gráfico de **Aprovadores de pull requests** usa os votos de revisão registrados nos PRs completados no intervalo. Votos 10 (aprovado) ou 5 (aprovado com sugestões) contam uma vez por pessoa em cada PR; autores e grupos não contam.
+
 ## Aba Feature Flags
 
 A aba é de revisão, não remove flags nem altera work items. Ela tem duas listas:
 
-- **Lista de remoção de feature flags:** por padrão, inclui todos os `Demand` cujo pai direto está atualmente em `Closed` e cujo fechamento ocorreu há **mais de 15 dias** (não exatamente 15). Se `Microsoft.VSTS.Common.ClosedDate` estiver ausente, usa `Microsoft.VSTS.Common.StateChangeDate`. Demandas sem pai legível ou sem data válida não são incluídas; o estado da própria demanda não é um filtro.
-- **Demands abertas sem parent:** inclui os itens do tipo configurado sem vínculo com um pai e cujo estado não é `Removed` nem um dos configurados em `ClosedStates` (`Closed` por padrão). Uma demanda com vínculo a um pai inacessível não é considerada sem pai.
+- **Lista de remoção de feature flags:** inclui demandas abertas cujo pai direto está atualmente em `Closed` por padrão e cujo fechamento ocorreu há **mais de 15 dias** (não exatamente 15). Se `Microsoft.VSTS.Common.ClosedDate` estiver ausente, usa `Microsoft.VSTS.Common.StateChangeDate`. Demandas sem pai legível ou sem data válida não são incluídas.
+- **Demands abertas sem parent:** inclui demandas abertas sem vínculo com um pai. Uma demanda com vínculo a um pai inacessível não é considerada sem pai.
 
-As duas listas mostram o nome da pessoa atribuída à demanda (`System.AssignedTo`) ou **Não atribuído** quando o campo está vazio.
+As duas listas excluem demandas em `Closed`, `Removed` ou nos estados de `ClosedStates`. Exigem uma tag inteira ou um trecho do título como `featureFlags`, `Feature Flags`, `feature-flag` ou `FF` (palavra inteira), sem distinguir maiúsculas e minúsculas. Mostram a pessoa atribuída à demanda (`System.AssignedTo`) ou **Não atribuído** quando o campo está vazio.
 
 Os critérios ficam em `FeatureFlags` no appsettings: `WorkItemType`, `ClosedStates` e `DaysThreshold`. Você também pode usar `FeatureFlags__WorkItemType`, `FeatureFlags__ClosedStates__0` (outros estados em índices adicionais) e `FeatureFlags__DaysThreshold`. No modo demonstração a aba tem exemplos fictícios.
 

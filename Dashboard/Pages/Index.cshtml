@@ -27,7 +27,9 @@
     {
         trend = metrics.Trend.Select(x => new { x.Label, x.Values }),
         rank = metrics.ActivityRanking.Take(8).Select(x => new { x.Repository.Name, x.Values.Pushes }),
-        goals = Model.Goals
+        goals = Model.Goals,
+        approvers = Model.Delivery?.Approvers,
+        productionAvailable = Model.ProductionAvailable
     }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 }
 <!doctype html>
@@ -104,6 +106,7 @@
             <a href="#visao-geral">Visão geral</a>
             <a href="#dora">DORA</a>
             <a href="#tendencias">Tendências</a>
+            <a href="#entregas">Entregas</a>
             <a href="#metas-pr">Fluxo de PR</a>
             <a href="#repositorios">Repositórios</a>
         </nav>
@@ -189,6 +192,11 @@
             </article>
         </section>
 
+        @if (Model.Delivery is { } delivery)
+        {
+            <partial name="_DeliveryActivity" model="(delivery, Model.Repositories)" />
+        }
+
         <section class="flow-section analysis-section" id="metas-pr" aria-labelledby="flow-title">
             <div class="section-heading">
                 <div>
@@ -198,6 +206,19 @@
                 <a class="section-shortcut" href="#prs-antigos">Ver PRs antigos ↓</a>
             </div>
             <partial name="_PullRequestGoals" model="(Model.Goals, metrics.Totals.AveragePickupHours)" />
+            <article class="panel chart-panel">
+                <div class="chart-heading"><div><h2>Aprovadores de pull requests</h2><p>PRs completados por pessoa com voto de aprovação registrado.</p></div></div>
+                @if (Model.Delivery?.Approvers.Count > 0)
+                {
+                    <div class="approver-scroll" tabindex="0" role="region" aria-label="Ranking de aprovadores">
+                        <div class="chart-canvas" id="approver-region" style="height: @(Math.Max(160, Model.Delivery.Approvers.Count * 30 + 35))px"><canvas id="approver-chart" role="img" aria-label="Aprovações por pessoa nos PRs completados"></canvas></div>
+                    </div>
+                }
+                else
+                {
+                    <p class="chart-empty">Nenhum voto de aprovação encontrado nos PRs completados no período.</p>
+                }
+            </article>
             <partial name="_StalePullRequests" model="(Model.StaleRequests, Model.StaleDays)" />
         </section>
 

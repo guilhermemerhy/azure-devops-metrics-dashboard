@@ -1,0 +1,80 @@
+@model (DeliveryActivity Delivery, IReadOnlyList<Repository> Repositories)
+@{
+    var delivery = Model.Delivery;
+    var repositories = Model.Repositories.ToDictionary(repo => repo.Id, repo => repo.Name, StringComparer.OrdinalIgnoreCase);
+    string Repo(string? id) => id is null ? "Não identificado" : repositories.GetValueOrDefault(id) ?? "Não identificado";
+    string Timestamp(DateTimeOffset date) => date.UtcDateTime.ToString("dd/MM/yyyy HH:mm");
+}
+<section class="analysis-section delivery-section" id="entregas" aria-labelledby="delivery-title">
+    <div class="section-heading">
+        <div><h2 id="delivery-title">Deploys em produção e PRs completados</h2><p>Compare as entregas em PRD com os PRs completados no mesmo período.</p></div>
+    </div>
+    <article class="panel chart-panel">
+        <div class="chart-canvas" id="delivery-region"><canvas id="delivery-chart" role="img" aria-label="Deploys bem-sucedidos em produção e PRs completados por período"></canvas></div>
+    </article>
+    <div class="delivery-tables">
+        <article class="panel repository-panel">
+            <div class="section-heading"><div><h2 id="deployment-list-title">Deploys recentes em produção</h2><p>Até @DeliveryActivity.DetailLimit tentativas mais recentes, incluindo falhas. Horários em UTC.</p></div></div>
+            @if (delivery.Deployments.Count == 0)
+            {
+                <p class="table-empty">Nenhuma tentativa concluída para os filtros selecionados.</p>
+            }
+            else
+            {
+                <div class="table-scroll" tabindex="0" role="region" aria-labelledby="deployment-list-title">
+                    <table class="flag-table">
+                        <thead><tr><th scope="col">Data</th><th scope="col">Repositório</th><th scope="col">Release / pipeline</th><th scope="col">Ambiente</th><th scope="col">Resultado</th></tr></thead>
+                        <tbody>
+                        @foreach (var deploy in delivery.Deployments)
+                        {
+                            var name = deploy.Details?.Release ?? deploy.Details?.Definition ?? "—";
+                            <tr>
+                                <td><time datetime="@deploy.Finished.ToString("O")">@Timestamp(deploy.Finished)</time></td>
+                                <td>@Repo(deploy.RepositoryId)</td>
+                                <th scope="row">
+                                    @if (deploy.Details?.Url is { } url) { <a href="@url">@name</a> }
+                                    else { @name }
+                                    @if (deploy.Details?.Definition is { } definition && definition != name) { <small>@definition</small> }
+                                </th>
+                                <td>@(deploy.Details?.Environment ?? "—")</td>
+                                <td>@(deploy.Succeeded ? "Sucesso" : "Falha")</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </article>
+        <article class="panel repository-panel">
+            <div class="section-heading"><div><h2 id="completed-list-title">PRs completados recentes</h2><p>Até @DeliveryActivity.DetailLimit PRs mais recentes. Horários em UTC.</p></div></div>
+            @if (delivery.Completed.Count == 0)
+            {
+                <p class="table-empty">Nenhum PR completado para os filtros selecionados.</p>
+            }
+            else
+            {
+                <div class="table-scroll" tabindex="0" role="region" aria-labelledby="completed-list-title">
+                    <table class="flag-table">
+                        <thead><tr><th scope="col">Data</th><th scope="col">Repositório</th><th scope="col">Pull request</th><th scope="col">Autor</th></tr></thead>
+                        <tbody>
+                        @foreach (var pr in delivery.Completed)
+                        {
+                            var closed = pr.Closed!.Value;
+                            var title = pr.CompletedDetails?.Title ?? "Sem título";
+                            <tr>
+                                <td><time datetime="@closed.ToString("O")">@Timestamp(closed)</time></td>
+                                <td>@Repo(pr.RepositoryId)</td>
+                                <th scope="row">
+                                    @if (pr.CompletedDetails?.Url is { } url) { <a href="@url">@title</a> }
+                                    else { @title }
+                                </th>
+                                <td>@(pr.CompletedDetails?.Author ?? "Não identificado")</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </article>
+    </div>
+</section>

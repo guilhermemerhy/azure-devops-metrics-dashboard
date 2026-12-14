@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Dashboard.FeatureFlags;
 
 public sealed class FeatureFlagsOptions
@@ -9,7 +11,7 @@ public sealed class FeatureFlagsOptions
 
 public sealed record FlagWorkItem(int Id, string Type, string Title, string State, int? ParentId,
     DateTimeOffset? ClosedDate, DateTimeOffset? StateChangeDate, string? Url, string? AssignedTo = null,
-    bool HasParentLink = false);
+    bool HasParentLink = false, string? Tags = null);
 
 public sealed record FlagCandidate(FlagWorkItem Demand, FlagWorkItem Parent, DateTimeOffset ParentClosedAt, int DaysSinceClosed);
 
@@ -22,14 +24,29 @@ public interface IFeatureFlagSource
 
 public static class FeatureFlagReview
 {
+    private static readonly Regex FlagTitle = new(@"\b(?:feature[\s_-]*flags?|ff)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public static bool IsFeatureFlag(FlagWorkItem item) => FlagTitle.IsMatch(item.Title)
+        || (item.Tags ?? "").Split(';', StringSplitOptions.TrimEntries).Any(tag =>
+            FlagTitle.Match(tag) is { Success: true, Index: 0 } match && match.Length == tag.Length);
+
+    private static bool IsOpenFlagDemand(FlagWorkItem demand, FeatureFlagsOptions options, HashSet<string> closedStates) =>
+        string.Equals(demand.Type, options.WorkItemType.Trim(), StringComparison.OrdinalIgnoreCase)
+        && !string.IsNullOrWhiteSpace(demand.State) && !closedStates.Contains(demand.State.Trim())
+        && IsFeatureFlag(demand);
+
+    private static HashSet<string> ClosedDemandStates(FeatureFlagsOptions options) =>
+        options.ClosedStates.Select(state => state.Trim()).Concat(["Closed", "Removed"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     public static IReadOnlyList<FlagCandidate> Select(IEnumerable<FlagWorkItem> items, FeatureFlagsOptions options, DateTimeOffset now)
     {
         var byId = items.DistinctBy(item => item.Id).ToDictionary(item => item.Id);
         var closedStates = options.ClosedStates.Select(state => state.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var closedDemandStates = ClosedDemandStates(options);
         var candidates = new List<FlagCandidate>();
         foreach (var demand in byId.Values)
         {
-            if (!string.Equals(demand.Type, options.WorkItemType.Trim(), StringComparison.OrdinalIgnoreCase)
+            if (!IsOpenFlagDemand(demand, options, closedDemandStates)
                 || demand.ParentId is not { } parentId || parentId == demand.Id
                 || !byId.TryGetValue(parentId, out var parent) || !closedStates.Contains(parent.State)
                 || (parent.ClosedDate ?? parent.StateChangeDate) is not { } closedAt)
@@ -43,11 +60,9 @@ public static class FeatureFlagReview
 
     public static IReadOnlyList<FlagWorkItem> SelectOpenWithoutParent(IEnumerable<FlagWorkItem> demands, FeatureFlagsOptions options)
     {
-        var closedStates = options.ClosedStates.Select(state => state.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        closedStates.Add("Removed");
-        return demands.Where(demand => string.Equals(demand.Type, options.WorkItemType.Trim(), StringComparison.OrdinalIgnoreCase)
-                && demand.ParentId is null && !demand.HasParentLink
-                && !string.IsNullOrWhiteSpace(demand.State) && !closedStates.Contains(demand.State.Trim()))
+        var closedStates = ClosedDemandStates(options);
+        return demands.Where(demand => IsOpenFlagDemand(demand, options, closedStates)
+                && demand.ParentId is null && !demand.HasParentLink)
             .DistinctBy(demand => demand.Id)
             .OrderBy(demand => demand.Id)
             .ToArray();

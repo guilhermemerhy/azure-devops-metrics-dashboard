@@ -15,15 +15,19 @@ public sealed record MetricsQuery(DateOnly From, DateOnly To, Granularity Granul
 public sealed record Repository(string Id, string Name);
 public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status,
     int? LinesChanged = null, string? TargetBranch = null, string? MergeCommit = null, double? LeadTimeHours = null,
-    double? ReviewHours = null, double? PickupHours = null, OpenPullRequestDetails? OpenDetails = null)
+    double? ReviewHours = null, double? PickupHours = null, OpenPullRequestDetails? OpenDetails = null,
+    CompletedPullRequestDetails? CompletedDetails = null)
 {
     public bool IsCompleted => string.Equals(Status, "completed", StringComparison.OrdinalIgnoreCase);
 }
 public sealed record OpenPullRequestDetails(int Id, string? Title, string? Author, IReadOnlyList<string> Reviewers, string? Url);
+public sealed record PullRequestApprover(string Id, string Name);
+public sealed record CompletedPullRequestDetails(int Id, string? Title, string? Author, string? Url, IReadOnlyList<PullRequestApprover> Approvers);
 public sealed record Push(string RepositoryId, DateTimeOffset At);
 public sealed record BuildRun(string RepositoryId, DateTimeOffset Started, DateTimeOffset Finished);
 public sealed record Deployment(string? RepositoryId, DateTimeOffset Finished, string? SourceBranch = null, string? SourceCommit = null,
-    bool Succeeded = true, int? PipelineId = null, int? EnvironmentId = null);
+    bool Succeeded = true, int? PipelineId = null, int? EnvironmentId = null, DeploymentDetails? Details = null);
+public sealed record DeploymentDetails(string? Release, string? Definition, string? Environment, string? Url);
 
 public sealed record SourceData(
     IReadOnlyList<Repository> Repositories,

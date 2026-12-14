@@ -2,7 +2,7 @@
     const data = JSON.parse(document.getElementById("chart-data").textContent);
     const selector = document.getElementById("trend-metric");
     if (!window.Chart) {
-        for (const id of ["trend-region", "ranking-region"]) {
+        for (const id of ["trend-region", "ranking-region", "delivery-region", "approver-region"]) {
             const region = document.getElementById(id);
             if (region) region.textContent = "Não foi possível carregar o gráfico. Consulte os valores na tabela por repositório.";
         }
@@ -20,6 +20,46 @@
     Chart.defaults.font.family = 'Inter, system-ui, "Segoe UI", sans-serif';
     Chart.defaults.font.size = 11;
     Chart.defaults.color = color;
+
+    const delivery = document.getElementById("delivery-chart");
+    if (delivery) {
+        const datasets = [{
+            label: "PRs completados", data: data.trend.map(row => row.values.completed), backgroundColor: "#5574df"
+        }];
+        if (data.productionAvailable) {
+            datasets.unshift({
+                label: "Deploys em produção", data: data.trend.map(row => row.values.deployments), backgroundColor: "#15866a"
+            });
+        }
+        new Chart(delivery, {
+            type: "bar",
+            data: { labels: data.trend.map(row => row.label), datasets },
+            options: {
+                maintainAspectRatio: false,
+                scales: {
+                    x: { ticks: { maxTicksLimit: 12, maxRotation: 0 } },
+                    y: { beginAtZero: true, ticks: { precision: 0 } }
+                }
+            }
+        });
+    }
+
+    const approver = document.getElementById("approver-chart");
+    if (approver) {
+        new Chart(approver, {
+            type: "bar",
+            data: {
+                labels: data.approvers.map(row => row.name),
+                datasets: [{ label: "PRs aprovados", data: data.approvers.map(row => row.approvals), backgroundColor: "#5574df", maxBarThickness: 18 }]
+            },
+            options: {
+                indexAxis: "y",
+                maintainAspectRatio: false,
+                scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { ticks: { autoSkip: false } } },
+                plugins: { legend: { display: false } }
+            }
+        });
+    }
 
     const trendCanvas = document.getElementById("trend-chart");
     const trend = new Chart(trendCanvas, {

@@ -70,13 +70,17 @@ public sealed partial class AzureDevOpsClient
             if (repository is not null && inactiveIds.Contains(repository))
                 continue;
             deployments.Add(new(repository, finished, build?.SourceBranch, build?.SourceVersion,
-                succeeded, attempt.ReleaseDefinition?.Id, attempt.DefinitionEnvironmentId));
+                succeeded, attempt.ReleaseDefinition?.Id, attempt.DefinitionEnvironmentId,
+                new(attempt.Release?.Name, attempt.ReleaseDefinition?.Name, attempt.ReleaseEnvironment?.Name,
+                    attempt.Release?.Id is > 0 and var releaseId
+                        ? FormattableString.Invariant($"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_releaseProgress?_a=release-pipeline-progress&releaseId={releaseId}")
+                        : null)));
         }
         return deployments.ToArray();
     }
 
     private sealed record ClassicAttempt(int Id, string? DeploymentStatus, DateTimeOffset? CompletedOn, DateTimeOffset? LastModifiedOn,
-        OwnerDto? Release, OwnerDto? ReleaseDefinition, ClassicEnvironment? ReleaseEnvironment, int? DefinitionEnvironmentId,
+        ClassicReleaseReference? Release, ClassicReleaseReference? ReleaseDefinition, ClassicEnvironment? ReleaseEnvironment, int? DefinitionEnvironmentId,
         ClassicApproval?[]? PostDeployApprovals)
     {
         public ClassicOutcome? GetOutcome()
@@ -105,6 +109,7 @@ public sealed partial class AzureDevOpsClient
     private sealed record ClassicOutcome(ClassicAttempt Attempt, DateTimeOffset Finished, bool Succeeded);
     private sealed record ClassicApproval(string? Status, bool IsAutomated, DateTimeOffset? ModifiedOn);
     private sealed record ClassicEnvironment(string? Name);
+    private sealed record ClassicReleaseReference(int Id, string? Name);
     private sealed record ClassicRelease(int Id, ClassicArtifact[]? Artifacts);
     private sealed record ClassicArtifact(string? Type, bool IsPrimary, Dictionary<string, ClassicReference?>? DefinitionReference);
     private sealed record ClassicReference(string? Id);

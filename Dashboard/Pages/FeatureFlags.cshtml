@@ -19,7 +19,7 @@
     <section class="intro" aria-labelledby="page-title">
         <p class="eyebrow"><span></span> GESTÃO DE FEATURE FLAGS</p>
         <h1 id="page-title">Feature Flags</h1>
-        <p>Revise as demandas que já podem entrar na fila de remoção de flags e as que estão abertas sem item pai.</p>
+        <p>As duas listas mostram apenas demandas abertas com a tag ou o título indicando Feature Flags.</p>
     </section>
 
     @if (Model.Error is null)
@@ -34,7 +34,7 @@
         <span class="filter-icon rule-mark" aria-hidden="true">✓</span>
         <div>
             <h2 id="rule-title">Critério de inclusão</h2>
-            <p>Work items do tipo <strong>@Model.Rules.WorkItemType</strong> cujo item pai está em
+            <p>Na fila de remoção, o item pai da demanda do tipo <strong>@Model.Rules.WorkItemType</strong> deve estar em
                 <strong>@string.Join(", ", Model.Rules.ClosedStates.Where(s => !string.IsNullOrWhiteSpace(s)))</strong>
                 há mais de <strong>@Model.Rules.DaysThreshold dias</strong>. A lista é para revisão: nenhuma flag é removida automaticamente.</p>
         </div>

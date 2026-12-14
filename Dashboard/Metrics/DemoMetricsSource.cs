@@ -54,13 +54,17 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                         var leadTime = detail.Next(2, 54);
                         var review = Math.Min((closed - created).TotalHours, detail.Next(2, 40));
                         var completed = !open && outcome != 1;
+                        var author = (ordinal + index + i) % Authors.Length;
+                        var reviewer = (author + 1 + (ordinal + i) % (Authors.Length - 1)) % Authors.Length;
                         prs.Add(new(repo, created, open ? null : closed, open ? "active" : completed ? "completed" : "abandoned",
                             detail.Next(8, 520), branch, LeadTimeHours: completed && DoraLeadTime.IsProductionBranch(branch)
                                 && closed.AddHours(leadTime) <= now ? leadTime : null, ReviewHours: completed ? review : null,
                             PickupHours: completed ? Math.Min((closed - created).TotalHours, detail.Next(1, 31)) : null,
                             OpenDetails: open ? new(ordinal * 100 + index * 10 + i, OpenTitles[index],
-                                Authors[(ordinal + index + i) % Authors.Length],
-                                i % 3 == 0 ? [] : [Authors[(ordinal + index + i + 1) % Authors.Length]], null) : null));
+                                Authors[author],
+                                i % 3 == 0 ? [] : [Authors[reviewer]], null) : null,
+                            CompletedDetails: completed ? new(ordinal * 100 + index * 10 + i, OpenTitles[index], Authors[author],
+                                null, [new(Authors[reviewer], Authors[reviewer])]) : null));
                     }
                 }
                 for (var i = 0; i < (activity + 1) / 2; i++)
@@ -72,9 +76,10 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                 }
                 if (weekday && activity > 0 && random.Next(7) < 2 && day.AddHours(15) <= now)
                 {
+                    var release = new DeploymentDetails($"Release-{ordinal % 1000}-{index + 1}", $"Entrega {repo}", "PRD", null);
                     if ((ordinal + index) % 5 == 0)
-                        deployments.Add(new(repo, day.AddHours(11), Succeeded: false, PipelineId: index + 1, EnvironmentId: 1));
-                    deployments.Add(new(repo, day.AddHours(15), PipelineId: index + 1, EnvironmentId: 1));
+                        deployments.Add(new(repo, day.AddHours(11), Succeeded: false, PipelineId: index + 1, EnvironmentId: 1, Details: release));
+                    deployments.Add(new(repo, day.AddHours(15), PipelineId: index + 1, EnvironmentId: 1, Details: release));
                 }
             }
         }

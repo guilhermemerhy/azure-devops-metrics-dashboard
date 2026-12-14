@@ -16,12 +16,14 @@ public sealed class FeatureFlagReviewTests
             Item(1, "Demand", "Active", 101),
             Item(2, "Demand", "Closed", 102),
             Item(3, "Demand", "New", 103),
-            Item(4, "Demand", "Closed", 104),
+            Item(4, "Demand", "Active", 104),
             Item(5, "Demand", "Closed", null),
             Item(6, "Demand", "Closed", 999),
             Item(7, "Bug", "Closed", 101),
             Item(8, "Demand", "Closed", 105),
             Item(9, "Demand", "Closed", 106),
+            Item(10, "Demand", "Closed", 104),
+            Item(11, "Demand", "Active", 104) with { Title = "Outro assunto" },
             Item(101, "Feature", "Closed", null, Now.AddDays(-22), Now.AddDays(-2)),
             Item(102, "Feature", "Closed", null, Now.AddDays(-15)),
             Item(103, "Feature", "Active", null, Now.AddDays(-45)),
@@ -56,14 +58,14 @@ public sealed class FeatureFlagReviewTests
     }
 
     private static FlagWorkItem Item(int id, string type, string state, int? parent, DateTimeOffset? closed = null,
-        DateTimeOffset? stateChanged = null) => new(id, type, $"Item {id}", state, parent, closed, stateChanged, null);
+        DateTimeOffset? stateChanged = null) => new(id, type, $"Feature_Flags {id}", state, parent, closed, stateChanged, null);
 
     [Fact]
     public void ListsOnlyOpenDemandsWithNoParentLink()
     {
         var items = new[]
         {
-            Item(2, "Demand", "Active", null) with { AssignedTo = "Ana Ribeiro" },
+            Item(2, "Demand", "Active", null) with { AssignedTo = "Ana Ribeiro", Title = "Item", Tags = "other; FEATURE-flags" },
             Item(1, "demand", "New", null),
             Item(3, "Demand", " closed ", null),
             Item(4, "Demand", "Removed", null),
@@ -71,7 +73,8 @@ public sealed class FeatureFlagReviewTests
             Item(6, "Demand", "Active", null) with { HasParentLink = true },
             Item(7, "Bug", "Active", null),
             Item(8, "Demand", "", null),
-            Item(9, "Demand", "Done", null)
+            Item(9, "Demand", "Done", null),
+            Item(10, "Demand", "Active", null) with { Title = "Ajustar feature flagship", Tags = "otherfeatureflags" }
         };
         var options = new FeatureFlagsOptions { ClosedStates = ["Closed", "done"] };
 

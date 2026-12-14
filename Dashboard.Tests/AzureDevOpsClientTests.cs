@@ -36,6 +36,21 @@ public sealed class AzureDevOpsClientTests
         Assert.Equal(2, pr.LeadTimeHours);
         Assert.Equal(21, pr.ReviewHours);
         Assert.Equal(25, pr.PickupHours);
+        var delivery = DeliveryActivity.Select(data, query);
+        Assert.Collection(delivery.Approvers,
+            row => Assert.Equal(new ApproverCount("Ana", 1), row),
+            row => Assert.Equal(new ApproverCount("Bruno", 1), row));
+        var completed = Assert.Single(delivery.Completed).CompletedDetails!;
+        Assert.Equal("Checkout", completed.Title);
+        Assert.EndsWith("/pullrequest/7", completed.Url);
+        Assert.Equal(2, delivery.Deployments.Count);
+        Assert.Equal("Release-22", delivery.Deployments[0].Details?.Release);
+        Assert.Equal("Prd", delivery.Deployments[0].Details?.Environment);
+        Assert.EndsWith("releaseId=22", delivery.Deployments[0].Details?.Url);
+        var empty = DeliveryActivity.Select(data, query with { RepositoryIds = new HashSet<string> { "web" } });
+        Assert.Empty(empty.Approvers);
+        Assert.Empty(empty.Completed);
+        Assert.Empty(empty.Deployments);
         Assert.Single(data.Pushes);
         Assert.Empty(data.Builds);
         Assert.True(data.ProductionEnvironmentFound);
@@ -175,8 +190,8 @@ public sealed class AzureDevOpsClientTests
                         {
                             5 => Json("""
                                 {"value":[
-                                  {"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.State":"Active","System.TeamProject":"Meu Projeto","System.AssignedTo":{"displayName":"Ana Ribeiro"}},"relations":[{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
-                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand B","System.State":"New","System.Parent":null,"System.AssignedTo":null},"relations":[null,{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
+                                  {"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.Tags":"featureFlags","System.State":"Active","System.TeamProject":"Meu Projeto","System.AssignedTo":{"displayName":"Ana Ribeiro"}},"relations":[{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
+                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Feature Flags B","System.State":"New","System.Parent":null,"System.AssignedTo":null},"relations":[null,{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
                                   {"id":7,"fields":null},{"id":8},null
                                 ]}
                                 """),
@@ -226,7 +241,10 @@ public sealed class AzureDevOpsClientTests
                     Assert.Equal(includeInactive ? "" : "api", query.GetValueOrDefault("searchCriteria.repositoryId").ToString());
                     rows = query["$skip"] == "0"
                         ? """
-                            {"pullRequestId":7,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","closedDate":"2025-03-04T08:00:00Z","status":"completed","targetRefName":"refs/heads/main","lastMergeCommit":{"commitId":"merged"},"createdBy":{"id":"author"}},
+                            {"pullRequestId":7,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","closedDate":"2025-03-04T08:00:00Z","status":"completed","targetRefName":"refs/heads/main","lastMergeCommit":{"commitId":"merged"},"title":"Checkout","createdBy":{"id":"author","displayName":"Camila"},"reviewers":[
+                                {"id":"ana","displayName":"Ana","vote":10},{"id":"ANA","displayName":"Ana","vote":10},
+                                {"id":"bruno","displayName":"Bruno","vote":5},{"id":"author","displayName":"Camila","vote":10},
+                                {"id":"team","displayName":"Equipe","vote":10,"isContainer":true},{"id":"no","displayName":"Diego","vote":-10}]},
                             {"pullRequestId":8,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","status":"active","supportsIterations":false,"title":"Improve checkout","createdBy":{"displayName":"Ana Ribeiro"},"reviewers":[{"displayName":"Bruno Costa"}]}
                             """
                         : "";
@@ -252,7 +270,7 @@ public sealed class AzureDevOpsClientTests
                     rows = nextPage
                         ? """{"id":1,"lastModifiedOn":"2025-03-04T08:00:00Z","deploymentStatus":"failed","release":{"id":21},"releaseDefinition":{"id":9},"releaseEnvironment":{"name":"PRD"},"definitionEnvironmentId":43}"""
                         : """
-                            {"id":2,"completedOn":"2025-03-04T10:00:00Z","lastModifiedOn":"2025-03-04T11:00:00Z","deploymentStatus":"succeeded","release":{"id":22},"releaseDefinition":{"id":9},"releaseEnvironment":{"name":"Prd"},"definitionEnvironmentId":43},
+                            {"id":2,"completedOn":"2025-03-04T10:00:00Z","lastModifiedOn":"2025-03-04T11:00:00Z","deploymentStatus":"succeeded","release":{"id":22,"name":"Release-22"},"releaseDefinition":{"id":9,"name":"Pipeline API"},"releaseEnvironment":{"name":"Prd"},"definitionEnvironmentId":43},
                             {"id":3,"completedOn":"2025-03-04T10:00:00Z","deploymentStatus":"succeeded","release":{"id":99},"releaseEnvironment":{"name":"QA"}},
                             {"id":4,"completedOn":"2025-03-04T12:00:00Z","deploymentStatus":"inProgress","release":{"id":99},"releaseEnvironment":{"name":"PRD"}}
                             """;

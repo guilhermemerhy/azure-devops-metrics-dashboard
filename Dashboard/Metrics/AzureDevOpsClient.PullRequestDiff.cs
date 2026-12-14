@@ -25,20 +25,30 @@ public sealed partial class AzureDevOpsClient
                 var (review, pickup) = mergedInPeriod ? await GetReviewTimes(pr, ct) : default;
                 results[index] = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status, lines,
                     pr.TargetRefName, pr.LastMergeCommit?.CommitId, ReviewHours: review, PickupHours: pickup,
-                    OpenDetails: SameId(pr.Status, "active") ? GetOpenPullRequestDetails(pr) : null);
+                    OpenDetails: SameId(pr.Status, "active") ? GetOpenPullRequestDetails(pr) : null,
+                    CompletedDetails: mergedInPeriod ? GetCompletedPullRequestDetails(pr) : null);
             });
         return results;
     }
 
     private OpenPullRequestDetails GetOpenPullRequestDetails(PullRequestDto pr)
     {
-        var project = Uri.EscapeDataString(_settings.Project.Trim());
-        var repository = Uri.EscapeDataString(pr.Repository.Name);
         var reviewers = (pr.Reviewers ?? []).Select(reviewer => reviewer.DisplayName).OfType<string>()
             .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return new(pr.PullRequestId, pr.Title, pr.CreatedBy?.DisplayName, reviewers,
-            FormattableString.Invariant($"{OrganizationUrl}/{project}/_git/{repository}/pullrequest/{pr.PullRequestId}"));
+        return new(pr.PullRequestId, pr.Title, pr.CreatedBy?.DisplayName, reviewers, PullRequestUrl(pr));
     }
+
+    private CompletedPullRequestDetails GetCompletedPullRequestDetails(PullRequestDto pr)
+    {
+        var approvers = (pr.Reviewers ?? []).Where(r => r.Vote is 5 or 10 && r.IsContainer != true
+                && !string.IsNullOrWhiteSpace(pr.CreatedBy?.Id) && !string.IsNullOrWhiteSpace(r.Id)
+                && !string.IsNullOrWhiteSpace(r.DisplayName) && !SameId(r.Id, pr.CreatedBy.Id))
+            .Select(r => new PullRequestApprover(r.Id!, r.DisplayName!)).ToArray();
+        return new(pr.PullRequestId, pr.Title, pr.CreatedBy?.DisplayName, PullRequestUrl(pr), approvers);
+    }
+
+    private string PullRequestUrl(PullRequestDto pr) =>
+        FormattableString.Invariant($"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_git/{Uri.EscapeDataString(pr.Repository.Name)}/pullrequest/{pr.PullRequestId}");
 
     private async Task<int?> GetChangedLines(PullRequestDto pr, CancellationToken token)
     {

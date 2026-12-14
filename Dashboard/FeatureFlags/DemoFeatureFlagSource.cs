@@ -9,11 +9,11 @@ public sealed class DemoFeatureFlagSource(TimeProvider clock) : IFeatureFlagSour
         [
             new(412, workItemType, "Checkout unificado para pedidos nacionais", "Closed", 305, null, null, null, "Ana Ribeiro"),
             new(428, workItemType, "Habilitar pagamentos via Pix", "Closed", 305, null, null, null),
-            new(516, workItemType, "Ativar novo painel de operações", "Active", 466, null, null, null, "Bruno Costa"),
+            new(516, workItemType, "Ativar novo painel de operações", "Active", 466, null, null, null, "Bruno Costa", Tags: "featureFlags"),
             new(552, workItemType, "Exibir o rastreio de pedidos na conta", "Closed", 501, null, null, null),
             new(590, workItemType, "Migrar notificações de estoque", "Active", 570, null, null, null),
-            new(614, workItemType, "Habilitar alertas de atraso na entrega", "Active", null, null, null, null, "Camila Alves"),
-            new(621, workItemType, "Testar novo fluxo de cupons", "New", null, null, null, null)
+            new(614, workItemType, "Habilitar alertas de atraso na entrega", "Active", null, null, null, null, "Camila Alves", Tags: "featureFlags"),
+            new(621, workItemType, "Testar Feature Flags no fluxo de cupons", "New", null, null, null, null)
         ];
         IReadOnlyList<FlagWorkItem> parents =
         [
