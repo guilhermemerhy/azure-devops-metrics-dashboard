@@ -106,7 +106,43 @@ public sealed class AzureDevOpsClientTests
         Assert.Null(withoutParent.AssignedTo);
     }
 
-    private sealed class AzureFixture(bool includeInactive = false) : HttpMessageHandler
+    [Theory]
+    [InlineData("succeeded", """[{"status":"rejected","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"},{"status":"pending","isAutomated":false}]""", false, 14)]
+    [InlineData("succeeded", """[{"status":"approved","isAutomated":false,"modifiedOn":"2025-03-04T13:00:00Z"},{"status":"pending","isAutomated":false}]""", null, null)]
+    [InlineData("succeeded", """[{"status":"approved","isAutomated":false,"modifiedOn":"2025-03-04T15:00:00Z"},{"status":"approved","isAutomated":false,"modifiedOn":"2025-03-04T12:00:00Z"}]""", true, 15)]
+    [InlineData("succeeded", """[{"status":"rejected","isAutomated":true,"modifiedOn":"2025-03-04T14:00:00Z"},{"status":"pending","isAutomated":true},{"status":"approved","isAutomated":true,"modifiedOn":"2025-03-04T16:00:00Z"}]""", true, 10)]
+    [InlineData("inProgress", """[{"status":"rejected","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"}]""", false, 14)]
+    [InlineData("partiallySucceeded", """[{"status":"rejected","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"}]""", null, null)]
+    [InlineData("partiallySucceeded", """[{"status":"approved","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"}]""", null, null)]
+    public async Task AppliesManualPostDeployApprovalsToClassicAttempts(string status, string approvals, bool? succeeded, int? finishHour)
+    {
+        using var handler = new AzureFixture(classicAttempts: $$"""
+            {"id":1,"deploymentStatus":"{{status}}","completedOn":"2025-03-04T10:00:00Z","lastModifiedOn":"2025-03-04T11:00:00Z",
+             "releaseEnvironment":{"name":"PRD"},"definitionEnvironmentId":43,"postDeployApprovals":{{approvals}}}
+            """);
+        using var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
+        }));
+        var query = new MetricsQuery(new DateOnly(2025, 3, 1), new DateOnly(2025, 3, 14), Granularity.Week,
+            new HashSet<string> { "api" });
+
+        var data = await source.LoadAsync(query, CancellationToken.None);
+
+        if (succeeded is null)
+        {
+            Assert.Empty(data.Deployments);
+            return;
+        }
+
+        var deployment = Assert.Single(data.Deployments);
+        Assert.Equal(succeeded.Value, deployment.Succeeded);
+        Assert.Equal(new DateTimeOffset(2025, 3, 4, finishHour!.Value, 0, 0, TimeSpan.Zero), deployment.Finished);
+    }
+
+    private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null) : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -207,6 +243,11 @@ public sealed class AzureDevOpsClientTests
                     Assert.Equal("100", query["$top"]);
                     Assert.Equal("false", query["latestAttemptsOnly"]);
                     Assert.StartsWith("2025-03-01", query["minModifiedTime"].ToString());
+                    if (classicAttempts is not null)
+                    {
+                        rows = classicAttempts;
+                        break;
+                    }
                     nextPage = !query.ContainsKey("continuationToken");
                     rows = nextPage
                         ? """{"id":1,"lastModifiedOn":"2025-03-04T08:00:00Z","deploymentStatus":"failed","release":{"id":21},"releaseDefinition":{"id":9},"releaseEnvironment":{"name":"PRD"},"definitionEnvironmentId":43}"""
