@@ -7,7 +7,7 @@ public sealed partial class AzureDevOpsClient
 {
     private string ReleaseScope => $"https://vsrm.dev.azure.com/{Uri.EscapeDataString(_settings.Organization.Trim())}/{Uri.EscapeDataString(_settings.Project.Trim())}";
 
-    private async Task<ClassicAttempt[]> LoadClassicAttempts(MetricsQuery query, CancellationToken token)
+    private async Task<ClassicOutcome[]> LoadClassicAttempts(MetricsQuery query, CancellationToken token)
     {
         var records = await ReadPages<ClassicAttempt>("release/deployments", new()
         {
@@ -15,16 +15,15 @@ public sealed partial class AzureDevOpsClient
             ["latestAttemptsOnly"] = "false"
         }, PageKind.Token, token, ReleaseScope);
 
-        return records.Where(record => record.Finished >= query.Start
-                && (SameId(record.DeploymentStatus, "succeeded") || SameId(record.DeploymentStatus, "failed"))
-                && _settings.ProductionEnvironments.Any(name => SameId(name.Trim(), record.ReleaseEnvironment?.Name)))
-            .DistinctBy(record => record.Id).ToArray();
+        return records.Where(record => _settings.ProductionEnvironments.Any(name => SameId(name.Trim(), record.ReleaseEnvironment?.Name)))
+            .Select(record => record.GetOutcome()).OfType<ClassicOutcome>()
+            .Where(outcome => outcome.Finished >= query.Start).DistinctBy(outcome => outcome.Attempt.Id).ToArray();
     }
 
-    private async Task<Deployment[]> MapClassicAttempts(ClassicAttempt[] attempts, List<BuildDto> builds,
+    private async Task<Deployment[]> MapClassicAttempts(ClassicOutcome[] outcomes, List<BuildDto> builds,
         HashSet<string> inactiveIds, CancellationToken token)
     {
-        var releaseIds = attempts.Select(attempt => attempt.Release?.Id).OfType<int>().Where(id => id > 0).Distinct();
+        var releaseIds = outcomes.Select(outcome => outcome.Attempt.Release?.Id).OfType<int>().Where(id => id > 0).Distinct();
         var releaseArtifacts = new ConcurrentDictionary<int, BuildArtifact>();
         await Parallel.ForEachAsync(releaseIds.Chunk(PageSize), Parallelism(token), async (ids, ct) =>
         {
@@ -62,7 +61,7 @@ public sealed partial class AzureDevOpsClient
         });
 
         var deployments = new List<Deployment>();
-        foreach (var attempt in attempts)
+        foreach (var (attempt, finished, succeeded) in outcomes)
         {
             BuildDto? build = null;
             if (releaseArtifacts.TryGetValue(attempt.Release?.Id ?? 0, out var artifact))
@@ -70,18 +69,41 @@ public sealed partial class AzureDevOpsClient
             var repository = build?.Repository is { Type: "TfsGit" } git ? git.Id : null;
             if (repository is not null && inactiveIds.Contains(repository))
                 continue;
-            deployments.Add(new(repository, attempt.Finished, build?.SourceBranch, build?.SourceVersion,
-                SameId(attempt.DeploymentStatus, "succeeded"), attempt.ReleaseDefinition?.Id, attempt.DefinitionEnvironmentId));
+            deployments.Add(new(repository, finished, build?.SourceBranch, build?.SourceVersion,
+                succeeded, attempt.ReleaseDefinition?.Id, attempt.DefinitionEnvironmentId));
         }
         return deployments.ToArray();
     }
 
     private sealed record ClassicAttempt(int Id, string? DeploymentStatus, DateTimeOffset? CompletedOn, DateTimeOffset? LastModifiedOn,
-        OwnerDto? Release, OwnerDto? ReleaseDefinition, ClassicEnvironment? ReleaseEnvironment, int? DefinitionEnvironmentId)
+        OwnerDto? Release, OwnerDto? ReleaseDefinition, ClassicEnvironment? ReleaseEnvironment, int? DefinitionEnvironmentId,
+        ClassicApproval?[]? PostDeployApprovals)
     {
-        public DateTimeOffset Finished => CompletedOn is { } date && date != default ? date : LastModifiedOn ?? default;
+        public ClassicOutcome? GetOutcome()
+        {
+            if (SameId(DeploymentStatus, "partiallySucceeded"))
+                return null;
+
+            var finished = CompletedOn is { } date && date != default ? date : LastModifiedOn ?? default;
+            var manual = (PostDeployApprovals ?? []).OfType<ClassicApproval>().Where(approval => !approval.IsAutomated).ToArray();
+            DateTimeOffset? DecisionTime(ClassicApproval approval) =>
+                approval.ModifiedOn is { } modified && modified != default ? modified : null;
+
+            var rejected = manual.Where(approval => SameId(approval.Status, "rejected")).ToArray();
+            if (rejected.Length > 0)
+                return new(this, rejected.Min(DecisionTime) ?? LastModifiedOn ?? finished, false);
+            if (SameId(DeploymentStatus, "failed"))
+                return new(this, finished, false);
+            if (!SameId(DeploymentStatus, "succeeded") || manual.Any(approval => !SameId(approval.Status, "approved")))
+                return null;
+
+            var approvedAt = manual.Select(approval => DecisionTime(approval) ?? LastModifiedOn).Max();
+            return new(this, approvedAt ?? finished, true);
+        }
     }
 
+    private sealed record ClassicOutcome(ClassicAttempt Attempt, DateTimeOffset Finished, bool Succeeded);
+    private sealed record ClassicApproval(string? Status, bool IsAutomated, DateTimeOffset? ModifiedOn);
     private sealed record ClassicEnvironment(string? Name);
     private sealed record ClassicRelease(int Id, ClassicArtifact[]? Artifacts);
     private sealed record ClassicArtifact(string? Type, bool IsPrimary, Dictionary<string, ClassicReference?>? DefinitionReference);
