@@ -16,9 +16,9 @@
         ? Array.Empty<(string Icon, string Label, string Value, string Detail)>()
         : new (string Icon, string Label, string Value, string Detail)[]
         {
-            ("pr", "PRs abertos", IndexModel.Count(metrics.Totals.Opened), "Criados no período"),
+            ("pr", "PRs abertos", IndexModel.Count(metrics.Totals.Opened), "Criados no período, sem abandonados"),
             ("check", "PRs completados", IndexModel.Count(metrics.Totals.Completed), "Concluídos no período"),
-            ("clock", "Tempo médio em aberto", IndexModel.Duration(metrics.Totals.AverageOpenHours, "h"), "PRs fechados no período"),
+            ("clock", "Tempo médio em aberto", IndexModel.Duration(metrics.Totals.AverageOpenHours, "h"), "PRs completados no período"),
             ("lines", "Linhas alteradas por PR", IndexModel.Duration(metrics.Totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
             ("build", "Duração média de build", IndexModel.Duration(metrics.Totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
             ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys clássicos bem-sucedidos")

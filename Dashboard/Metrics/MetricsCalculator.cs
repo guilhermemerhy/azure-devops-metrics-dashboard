@@ -44,16 +44,15 @@ public static class MetricsCalculator
 
         foreach (var pr in data.PullRequests)
         {
-            Record(pr.RepositoryId, pr.Created, set => set.Open(pr.LinesChanged));
-            if (pr.Closed is not { } closed || closed < pr.Created)
+            if (string.Equals(pr.Status, "abandoned", StringComparison.OrdinalIgnoreCase))
                 continue;
-            var completed = pr.IsCompleted;
-            var abandoned = string.Equals(pr.Status, "abandoned", StringComparison.OrdinalIgnoreCase);
-            if (completed || abandoned)
-                Record(pr.RepositoryId, closed, set => set.Close((closed - pr.Created).TotalHours, completed));
-            if (completed && DoraLeadTime.IsProductionBranch(pr.TargetBranch) && pr.LeadTimeHours is >= 0 and var hours)
+            Record(pr.RepositoryId, pr.Created, set => set.Open(pr.LinesChanged));
+            if (!pr.IsCompleted || pr.Closed is not { } closed || closed < pr.Created)
+                continue;
+            Record(pr.RepositoryId, closed, set => set.Complete((closed - pr.Created).TotalHours));
+            if (DoraLeadTime.IsProductionBranch(pr.TargetBranch) && pr.LeadTimeHours is >= 0 and var hours)
                 Record(pr.RepositoryId, closed, set => set.LeadTime(hours));
-            if (completed && pr.PickupHours is >= 0 and var pickup)
+            if (pr.PickupHours is >= 0 and var pickup)
                 Record(pr.RepositoryId, closed, set => set.Pickup(pickup));
         }
 
@@ -102,7 +101,7 @@ public static class MetricsCalculator
     private sealed class Accumulator
     {
         private double _openHours, _buildMinutes;
-        private int _closed, _builds;
+        private int _builds;
         private long _changedLines;
         private int _opened, _measured;
         private readonly List<double> _leadTimes = [];
@@ -134,12 +133,10 @@ public static class MetricsCalculator
             }
         }
 
-        public void Close(double hours, bool completed)
+        public void Complete(double hours)
         {
             _openHours += hours;
-            _closed++;
-            if (completed)
-                Completed++;
+            Completed++;
         }
 
         public void Build(double minutes)
@@ -161,7 +158,7 @@ public static class MetricsCalculator
             _leadTimes.Sort();
             var count = _leadTimes.Count;
             double? median = count == 0 ? null : (_leadTimes[(count - 1) / 2] + _leadTimes[count / 2]) / 2;
-            return new(_opened, _closed == 0 ? null : _openHours / _closed,
+            return new(_opened, Completed == 0 ? null : _openHours / Completed,
                 Pushes, _builds == 0 ? null : _buildMinutes / _builds, Completed, Deployments,
                 _measured == 0 ? null : (double)_changedLines / _measured, _measured, median,
                 count == 0 ? null : _leadTimes.Average(), count,

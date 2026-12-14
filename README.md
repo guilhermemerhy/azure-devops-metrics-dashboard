@@ -67,11 +67,13 @@ O dashboard ignora repositórios que o Azure DevOps marca como desabilitados (`i
 
 ## Como são calculadas as métricas
 
+Pull requests com status `abandoned` ficam fora de todas as métricas, gráficos e listas de PRs.
+
 | Indicador | Regra |
 | --- | --- |
-| PRs abertos | Pull requests criados no período, independentemente do estado atual. |
+| PRs abertos | Pull requests não abandonados criados no período, incluindo os que já foram completados. |
 | PRs completados | Pull requests com status `completed` e fechamento no período, mesmo que criados antes. |
-| Tempo médio em aberto | Horas entre criação e fechamento para PRs completados ou abandonados, fechados no período. PRs ainda ativos não entram na média. |
+| Tempo médio em aberto | Horas entre criação e fechamento dos PRs completados no período. |
 | Média de linhas alteradas por PR | Para PRs criados no período, soma de linhas adicionadas e removidas na última iteração comparada com o commit em comum, dividida pelos PRs que puderam ser medidos. Uma linha substituída conta como uma remoção e uma adição. |
 | Repositórios mais alterados | O gráfico exibe até oito repositórios com mais operações de Git push no período (não linhas modificadas nem número de commits). |
 | Duração média de build | Minutos entre início e término de execuções concluídas no período, sem o tempo em fila, atribuídas ao repositório primário Azure Repos Git do build. |

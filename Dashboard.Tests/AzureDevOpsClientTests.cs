@@ -27,6 +27,7 @@ public sealed class AzureDevOpsClientTests
         var data = await source.LoadAsync(query, CancellationToken.None);
 
         var pr = Assert.Single(data.PullRequests, pr => pr.IsCompleted);
+        Assert.DoesNotContain(data.PullRequests, pr => pr.Status == "abandoned");
         var stale = Assert.Single(StalePullRequests.Select(data, query, new DateTimeOffset(2025, 3, 14, 0, 0, 0, TimeSpan.Zero), 7));
         Assert.Equal("Improve checkout", stale.Details.Title);
         Assert.Equal("Ana Ribeiro", stale.Details.Author);
@@ -239,16 +240,22 @@ public sealed class AzureDevOpsClientTests
                     break;
                 case "git/pullrequests":
                     Assert.Equal(includeInactive ? "" : "api", query.GetValueOrDefault("searchCriteria.repositoryId").ToString());
+                    var closed = query["searchCriteria.queryTimeRangeType"] == "closed";
+                    Assert.Equal(closed ? "completed" : "all", query["searchCriteria.status"].ToString());
                     rows = query["$skip"] == "0"
                         ? """
                             {"pullRequestId":7,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","closedDate":"2025-03-04T08:00:00Z","status":"completed","targetRefName":"refs/heads/main","lastMergeCommit":{"commitId":"merged"},"title":"Checkout","createdBy":{"id":"author","displayName":"Camila"},"reviewers":[
                                 {"id":"ana","displayName":"Ana","vote":10},{"id":"ANA","displayName":"Ana","vote":10},
                                 {"id":"bruno","displayName":"Bruno","vote":5},{"id":"author","displayName":"Camila","vote":10},
-                                {"id":"team","displayName":"Equipe","vote":10,"isContainer":true},{"id":"no","displayName":"Diego","vote":-10}]},
-                            {"pullRequestId":8,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","status":"active","supportsIterations":false,"title":"Improve checkout","createdBy":{"displayName":"Ana Ribeiro"},"reviewers":[{"displayName":"Bruno Costa"}]}
+                                {"id":"team","displayName":"Equipe","vote":10,"isContainer":true},{"id":"no","displayName":"Diego","vote":-10}]}
                             """
                         : "";
-                    if (includeInactive)
+                    if (!closed && rows.Length > 0)
+                        rows += """
+                            ,{"pullRequestId":8,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","status":"active","supportsIterations":false,"title":"Improve checkout","createdBy":{"displayName":"Ana Ribeiro"},"reviewers":[{"displayName":"Bruno Costa"}]},
+                            {"pullRequestId":10,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","closedDate":"2025-03-03T08:00:00Z","status":"abandoned"}
+                            """;
+                    if (includeInactive && !closed && rows.Length > 0)
                         rows += """,{"pullRequestId":9,"repository":{"id":"off","name":"Disabled"},"status":"active","creationDate":"2025-03-04T08:00:00Z"}""";
                     break;
                 case "git/repositories/api/pushes":

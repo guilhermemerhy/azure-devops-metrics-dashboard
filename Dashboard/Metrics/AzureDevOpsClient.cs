@@ -65,7 +65,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         {
             await Task.WhenAll(created, closed);
             var pullRequests = closed.Result.Concat(created.Result).DistinctBy(p => (p.Repository.Id, p.PullRequestId))
-                .Where(p => repositoryIds.Contains(p.Repository.Id)).ToArray();
+                .Where(p => !SameId(p.Status, "abandoned") && repositoryIds.Contains(p.Repository.Id)).ToArray();
             return await TranslatePullRequests(pullRequests, query, cancellationToken);
         }
         var measured = MeasurePullRequests();
@@ -87,7 +87,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         {
             var parameters = new Dictionary<string, string?>
             {
-                ["searchCriteria.status"] = "all",
+                ["searchCriteria.status"] = timeType == "closed" ? "completed" : "all",
                 ["searchCriteria.minTime"] = from,
                 ["searchCriteria.maxTime"] = to,
                 ["searchCriteria.queryTimeRangeType"] = timeType

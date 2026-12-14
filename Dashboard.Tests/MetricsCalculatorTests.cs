@@ -15,7 +15,7 @@ public sealed class MetricsCalculatorTests
         Repositories,
         [
             new("api", Utc(1, 12), Utc(2, 12), "completed"),
-            new("api", Utc(3, 8), Utc(3, 14), "abandoned"),
+            new("api", Utc(3, 8), Utc(3, 14), "Abandoned", LinesChanged: 1000),
             new("api", Utc(4), null, "active"),
             new("web", Utc(9, 22), Utc(10), "completed"),
             new("web", Utc(10), null, "active")
@@ -35,16 +35,16 @@ public sealed class MetricsCalculatorTests
     {
         var result = MetricsCalculator.Calculate(Data, Query(Granularity.Week));
 
-        Assert.Equal(new MetricValues(3, 15, 3, 160, 1, 3, DeploymentsPerDay: 3d / 8, ChangeFailureRate: 0), result.Totals);
+        Assert.Equal(new MetricValues(2, 24, 3, 160, 1, 3, DeploymentsPerDay: 3d / 8, ChangeFailureRate: 0), result.Totals);
         Assert.Equal(1, result.UnmappedDeployments);
         Assert.Collection(result.Repositories,
-            api => Assert.Equal(new MetricValues(2, 15, 1, 90, 1, 1, DeploymentsPerDay: 1d / 8, ChangeFailureRate: 0), api.Values),
+            api => Assert.Equal(new MetricValues(1, 24, 1, 90, 1, 1, DeploymentsPerDay: 1d / 8, ChangeFailureRate: 0), api.Values),
             ops => Assert.Equal(new MetricValues(0, null, 0, null, 0, 0, DeploymentsPerDay: 0), ops.Values),
             web => Assert.Equal(new MetricValues(1, null, 2, 300, 0, 1, DeploymentsPerDay: 1d / 8, ChangeFailureRate: 0), web.Values));
         Assert.Equal(new[] { "web", "api" }, result.ActivityRanking.Select(x => x.Repository.Id));
         Assert.Collection(result.Trend,
             previous => Assert.Equal(new MetricValues(0, 24, 1, 60, 1, 1, DeploymentsPerDay: 1, ChangeFailureRate: 0), previous.Values),
-            current => Assert.Equal(new MetricValues(3, 6, 2, 210, 0, 2, DeploymentsPerDay: 2d / 7, ChangeFailureRate: 0), current.Values));
+            current => Assert.Equal(new MetricValues(2, null, 2, 210, 0, 2, DeploymentsPerDay: 2d / 7, ChangeFailureRate: 0), current.Values));
     }
 
     [Fact]
@@ -53,15 +53,15 @@ public sealed class MetricsCalculatorTests
         var result = MetricsCalculator.Calculate(Data, Query(Granularity.Day, "API"));
 
         Assert.Equal("api", Assert.Single(result.Repositories).Repository.Id);
-        Assert.Equal(new MetricValues(2, 15, 1, 90, 1, 1, DeploymentsPerDay: 1d / 8, ChangeFailureRate: 0), result.Totals);
+        Assert.Equal(new MetricValues(1, 24, 1, 90, 1, 1, DeploymentsPerDay: 1d / 8, ChangeFailureRate: 0), result.Totals);
         Assert.Equal(0, result.UnmappedDeployments);
         Assert.Equal(8, result.Trend.Count);
         Assert.Equal(new MetricValues(0, null, 0, null, 0, 0, DeploymentsPerDay: 0), result.Trend[3].Values);
     }
 
     [Theory]
-    [InlineData("api", "web", 3, 2)]
-    [InlineData("api", "ops", 2, 1)]
+    [InlineData("api", "web", 2, 2)]
+    [InlineData("api", "ops", 1, 1)]
     public void MultipleRepositoriesCombineTheirMetrics(string first, string second, int opened, int deployments)
     {
         var query = Query(Granularity.Day) with { RepositoryIds = new HashSet<string> { first, second } };
