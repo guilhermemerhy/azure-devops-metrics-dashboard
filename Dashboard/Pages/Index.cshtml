@@ -21,7 +21,7 @@
             ("clock", "Tempo médio em aberto", IndexModel.Duration(metrics.Totals.AverageOpenHours, "h"), "PRs fechados no período"),
             ("lines", "Linhas alteradas por PR", IndexModel.Duration(metrics.Totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
             ("build", "Duração média de build", IndexModel.Duration(metrics.Totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
-            ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys YAML bem-sucedidos")
+            ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys clássicos bem-sucedidos")
         };
     var chartData = metrics is null ? null : JsonSerializer.Serialize(new
     {

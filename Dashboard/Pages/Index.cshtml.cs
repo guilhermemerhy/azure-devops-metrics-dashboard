@@ -75,7 +75,7 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
             StaleRequests = StalePullRequests.Select(data, query, clock.GetUtcNow(), StaleDays);
             ProductionAvailable = data.ProductionEnvironmentFound;
             if (!data.ProductionEnvironmentFound)
-                Notice = "Nenhum ambiente YAML corresponde aos nomes de produção configurados. Não há dados de deploy em PRD para exibir.";
+                Notice = "Nenhum deploy clássico concluído foi encontrado nos ambientes de produção configurados a partir do início do período.";
             else if (Metrics.UnmappedDeployments > 0)
                 Notice = $"Deploys em PRD sem repositório identificado: {Metrics.UnmappedDeployments:N0}. Eles aparecem apenas na visão de todos os repositórios.";
         }

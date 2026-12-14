@@ -12,6 +12,7 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
 CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
 
 builder.Services.AddRazorPages();
+builder.Services.AddMemoryCache();
 builder.Services.AddOptions<PullRequestFlowOptions>()
     .BindConfiguration("PullRequestFlow")
     .Validate(o => o.StaleDays >= 0, "Configure um limite de idade de PR não negativo.")
@@ -24,6 +25,8 @@ builder.Services.AddOptions<PullRequestGoalOptions>()
     .ValidateOnStart();
 builder.Services.AddOptions<AzureDevOpsOptions>()
     .BindConfiguration("AzureDevOps")
+    .Validate(o => o.MaxConcurrency is >= 1 and <= 32 && o.CacheMinutes is >= 0 and <= 60,
+        "Configure AzureDevOps:MaxConcurrency entre 1 e 32 e AzureDevOps:CacheMinutes entre 0 e 60.")
     .Validate(o => o.DemoMode || (!string.IsNullOrWhiteSpace(o.Organization)
         && !string.IsNullOrWhiteSpace(o.Project) && !string.IsNullOrWhiteSpace(azureDevOpsPat)
         && o.ProductionEnvironments.Any(n => !string.IsNullOrWhiteSpace(n))),
@@ -35,13 +38,15 @@ builder.Services.AddOptions<FeatureFlagsOptions>()
         && o.ClosedStates.Any(state => !string.IsNullOrWhiteSpace(state)), "Configure os critérios de Feature Flags.")
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<AzureDevOpsRequestLimiter>();
+builder.Services.AddTransient<AzureDevOpsConcurrencyHandler>();
 builder.Services.AddHttpClient<AzureDevOpsClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(30);
     if (!string.IsNullOrWhiteSpace(azureDevOpsPat))
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($":{azureDevOpsPat}")));
-});
+}).AddHttpMessageHandler<AzureDevOpsConcurrencyHandler>();
 builder.Services.AddSingleton<DemoMetricsSource>();
 builder.Services.AddSingleton<DemoFeatureFlagSource>();
 builder.Services.AddScoped<IMetricsSource>(services => services.GetRequiredService<IOptions<AzureDevOpsOptions>>().Value.DemoMode

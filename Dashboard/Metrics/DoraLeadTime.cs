@@ -6,7 +6,8 @@ public static class DoraLeadTime
 
     public static async Task<PullRequest[]> MeasureAsync(IReadOnlyList<PullRequest> pullRequests,
         IEnumerable<Deployment> deployments, MetricsQuery query,
-        Func<string, string, string, CancellationToken, Task<bool?>> containsCommit, CancellationToken cancellationToken)
+        Func<string, string, string, CancellationToken, Task<bool?>> containsCommit, CancellationToken cancellationToken,
+        int maxConcurrency = 4)
     {
         var byRepository = deployments
             .Where(d => d.Succeeded && d.RepositoryId is not null && IsProductionBranch(d.SourceBranch) && !string.IsNullOrEmpty(d.SourceCommit))
@@ -15,7 +16,7 @@ public static class DoraLeadTime
             StringComparer.OrdinalIgnoreCase);
         var results = new PullRequest[pullRequests.Count];
         await Parallel.ForEachAsync(Enumerable.Range(0, pullRequests.Count),
-            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken }, async (index, token) =>
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken }, async (index, token) =>
             {
                 var pr = pullRequests[index];
                 results[index] = pr;

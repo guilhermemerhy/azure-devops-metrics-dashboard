@@ -12,7 +12,7 @@ namespace Dashboard.Tests;
 public sealed class AzureDevOpsClientTests
 {
     [Fact]
-    public async Task ReadsBothPrDateRangesAndAttributesProductionRecordsThroughTheirBuildRun()
+    public async Task ReadsBothPrDateRangesAndAttributesClassicReleasesThroughTheirBuildRun()
     {
         using var handler = new AzureFixture();
         using var http = new HttpClient(handler);
@@ -44,11 +44,42 @@ public sealed class AzureDevOpsClientTests
         Assert.Equal("api", failure.RepositoryId);
         Assert.Equal(9, failure.PipelineId);
         Assert.Equal(2, MetricsCalculator.Calculate(data, query).Totals.RecoveryHours);
+        Assert.Equal(50, MetricsCalculator.Calculate(data, query).Totals.ChangeFailureRate);
         Assert.Contains(handler.Paths, path => path.Contains("searchCriteria.queryTimeRangeType=created"));
         Assert.Contains(handler.Paths, path => path.Contains("searchCriteria.queryTimeRangeType=closed"));
         Assert.Contains(handler.Paths, path => path.Contains("continuationToken=second"));
         Assert.Contains(handler.Paths, path => path.Contains("buildIds=41,42"));
         Assert.Contains(handler.Paths, path => path.Contains("iterations/2/changes") && path.Contains("skip=100"));
+        Assert.DoesNotContain(handler.Paths, path => path.Contains("distributedtask"));
+        Assert.Equal(17, handler.Paths.Count);
+    }
+
+    [Fact]
+    public async Task ExcludesInactiveRepositoriesAndReusesDataWhenOnlyGroupingChanges()
+    {
+        using var handler = new AzureFixture(includeInactive: true);
+        using var http = new HttpClient(handler);
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
+        }), cache);
+        var query = new MetricsQuery(new DateOnly(2025, 3, 1), new DateOnly(2025, 3, 14), Granularity.Week,
+            new HashSet<string>());
+
+        var data = await source.LoadAsync(query, CancellationToken.None);
+        Assert.Equal(new[] { "api", "web" }, data.Repositories.Select(repo => repo.Id));
+        Assert.All(data.PullRequests, pr => Assert.Equal("api", pr.RepositoryId));
+        Assert.Single(data.Pushes);
+        Assert.Empty(data.Builds);
+        Assert.Equal(2, data.Deployments.Count);
+        Assert.All(data.Deployments, deploy => Assert.Equal("api", deploy.RepositoryId));
+        Assert.Equal(1, MetricsCalculator.Calculate(data, query).Totals.Deployments);
+        var calls = handler.Paths.Count;
+        Assert.Same(data, await source.LoadAsync(query with { Granularity = Granularity.Month }, CancellationToken.None));
+        Assert.Equal(data.Repositories.ToArray(), await source.GetRepositoriesAsync(CancellationToken.None));
+        Assert.Equal(calls, handler.Paths.Count);
     }
 
     [Fact]
@@ -75,7 +106,7 @@ public sealed class AzureDevOpsClientTests
         Assert.Null(withoutParent.AssignedTo);
     }
 
-    private sealed class AzureFixture : HttpMessageHandler
+    private sealed class AzureFixture(bool includeInactive = false) : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -83,12 +114,12 @@ public sealed class AzureDevOpsClientTests
         {
             var uri = request.RequestUri!;
             Paths.Add(uri.PathAndQuery);
-            Assert.Equal("dev.azure.com", uri.Host);
             Assert.Equal("Basic", request.Headers.Authorization?.Scheme);
             var query = QueryHelpers.ParseQuery(uri.Query);
             Assert.Equal("7.1", query["api-version"]);
             var nextPage = false;
             var path = uri.AbsolutePath.Split("/_apis/")[1];
+            Assert.Equal(path.StartsWith("release/") ? "vsrm.dev.azure.com" : "dev.azure.com", uri.Host);
             Assert.StartsWith(path == "wit/workitemsbatch" ? "/org/_apis/" : "/org/Meu%20Projeto/_apis/", uri.AbsolutePath);
             string rows;
             switch (path)
@@ -97,7 +128,7 @@ public sealed class AzureDevOpsClientTests
                     Assert.Equal(HttpMethod.Post, request.Method);
                     var wiql = await request.Content!.ReadAsStringAsync(cancellationToken);
                     Assert.Contains("[System.WorkItemType] = 'Demand'", wiql.Replace("\\u0027", "'", StringComparison.OrdinalIgnoreCase));
-                    return Json("""{"workItems":[{"id":5},{"id":6}]}""");
+                    return Json("""{"workItems":[{"id":5},{"id":6},{"id":7},{"id":8},null]}""");
                 case "wit/workitemsbatch":
                     Assert.Equal(HttpMethod.Post, request.Method);
                     using (var batch = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)))
@@ -109,7 +140,8 @@ public sealed class AzureDevOpsClientTests
                             5 => Json("""
                                 {"value":[
                                   {"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.State":"Active","System.TeamProject":"Meu Projeto","System.AssignedTo":{"displayName":"Ana Ribeiro"}},"relations":[{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
-                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand B","System.State":"New"},"relations":[{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]}
+                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand B","System.State":"New","System.Parent":null,"System.AssignedTo":null},"relations":[null,{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
+                                  {"id":7,"fields":null},{"id":8},null
                                 ]}
                                 """),
                             52 => Json("""{"value":[{"id":52,"fields":{"System.WorkItemType":"Feature","System.Title":"Feature pai","System.State":"Closed","Microsoft.VSTS.Common.StateChangeDate":"2025-03-04T00:00:00Z","System.TeamProject":"Projeto Pai"}}]}"""),
@@ -149,37 +181,64 @@ public sealed class AzureDevOpsClientTests
                 case "git/repositories/api/blobs/added":
                     return Raw("a\nb\n");
                 case "git/repositories":
-                    rows = """{"id":"api","name":"API"},{"id":"web","name":"Web"}""";
+                    rows = """
+                        {"id":"api","name":"API"},{"id":"web","name":"Web"},
+                        {"id":"off","name":"Disabled","isDisabled":true},{"id":"maintenance","name":"Maintenance","isInMaintenance":true}
+                        """;
                     break;
                 case "git/pullrequests":
-                    Assert.Equal("api", query["searchCriteria.repositoryId"]);
+                    Assert.Equal(includeInactive ? "" : "api", query.GetValueOrDefault("searchCriteria.repositoryId").ToString());
                     rows = query["$skip"] == "0"
                         ? """
                             {"pullRequestId":7,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","closedDate":"2025-03-04T08:00:00Z","status":"completed","targetRefName":"refs/heads/main","lastMergeCommit":{"commitId":"merged"},"createdBy":{"id":"author"}},
                             {"pullRequestId":8,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","status":"active","supportsIterations":false,"title":"Improve checkout","createdBy":{"displayName":"Ana Ribeiro"},"reviewers":[{"displayName":"Bruno Costa"}]}
                             """
                         : "";
+                    if (includeInactive)
+                        rows += """,{"pullRequestId":9,"repository":{"id":"off","name":"Disabled"},"status":"active","creationDate":"2025-03-04T08:00:00Z"}""";
                     break;
                 case "git/repositories/api/pushes":
                     rows = query["$skip"] == "0" ? """{"pushId":8,"date":"2025-03-04T08:00:00Z"}""" : "";
                     break;
-                case "distributedtask/environments":
-                    rows = """{"id":7,"name":"PRD"},{"id":8,"name":"QA"}""";
+                case "git/repositories/web/pushes":
+                    rows = "";
                     break;
-                case "distributedtask/environments/7/environmentdeploymentrecords":
-                    Assert.Equal("100", query["top"]);
+                case "release/deployments":
+                    Assert.Equal("100", query["$top"]);
+                    Assert.Equal("false", query["latestAttemptsOnly"]);
+                    Assert.StartsWith("2025-03-01", query["minModifiedTime"].ToString());
                     nextPage = !query.ContainsKey("continuationToken");
                     rows = nextPage
-                        ? """{"id":1,"finishTime":"2025-03-04T08:00:00Z","result":"failed","owner":{"id":41}}"""
-                        : """{"id":2,"finishTime":"2025-03-04T10:00:00Z","result":"succeeded","owner":{"id":42},"planId":"1550a934-a78e-4ef3-91ad-4e4a77b55d90"}""";
+                        ? """{"id":1,"lastModifiedOn":"2025-03-04T08:00:00Z","deploymentStatus":"failed","release":{"id":21},"releaseDefinition":{"id":9},"releaseEnvironment":{"name":"PRD"},"definitionEnvironmentId":43}"""
+                        : """
+                            {"id":2,"completedOn":"2025-03-04T10:00:00Z","lastModifiedOn":"2025-03-04T11:00:00Z","deploymentStatus":"succeeded","release":{"id":22},"releaseDefinition":{"id":9},"releaseEnvironment":{"name":"Prd"},"definitionEnvironmentId":43},
+                            {"id":3,"completedOn":"2025-03-04T10:00:00Z","deploymentStatus":"succeeded","release":{"id":99},"releaseEnvironment":{"name":"QA"}},
+                            {"id":4,"completedOn":"2025-03-04T12:00:00Z","deploymentStatus":"inProgress","release":{"id":99},"releaseEnvironment":{"name":"PRD"}}
+                            """;
+                    if (!nextPage && includeInactive)
+                        rows += """,{"id":5,"completedOn":"2025-03-04T12:00:00Z","deploymentStatus":"succeeded","release":{"id":23},"releaseEnvironment":{"name":"PRD"}}""";
+                    break;
+                case "release/releases":
+                    Assert.Equal("artifacts", query["$expand"]);
+                    Assert.Equal(includeInactive ? "21,22,23" : "21,22", query["releaseIdFilter"]);
+                    rows = """
+                        {"id":21,"artifacts":[{"type":"Build","isPrimary":true,"definitionReference":{"version":{"id":"41"}}}]},
+                        {"id":22,"artifacts":[{"type":"Git"},{"type":"Build","isPrimary":true,"definitionReference":{"version":{"id":"42"}}}]}
+                        """;
+                    if (includeInactive)
+                        rows += """,{"id":23,"artifacts":[{"type":"Build","isPrimary":true,"definitionReference":{"version":{"id":"43"}}}]}""";
                     break;
                 case "build/builds":
-                    rows = query.TryGetValue("buildIds", out var ids) && ids == "41,42"
+                    rows = query.TryGetValue("buildIds", out var ids)
                         ? """
-                            {"id":41,"repository":{"id":"api","type":"TfsGit"},"definition":{"id":9}},
-                            {"id":42,"repository":{"id":"api","type":"TfsGit"},"definition":{"id":9},"finishTime":"2025-03-16T08:00:00Z","sourceBranch":"refs/heads/main","sourceVersion":"descendant","orchestrationPlan":{"planId":"1550a934-a78e-4ef3-91ad-4e4a77b55d90"}}
+                            {"id":41,"repository":{"id":"api","type":"TfsGit"}},
+                            {"id":42,"repository":{"id":"api","type":"TfsGit"},"finishTime":"2025-03-16T08:00:00Z","sourceBranch":"refs/heads/main","sourceVersion":"descendant"}
                             """
                         : "";
+                    if (includeInactive)
+                        rows += ids.Count > 0
+                            ? """,{"id":43,"repository":{"id":"maintenance","type":"TfsGit"}}"""
+                            : """{"id":44,"repository":{"id":"off","type":"TfsGit"},"startTime":"2025-03-04T08:00:00Z","finishTime":"2025-03-04T09:00:00Z"}""";
                     break;
                 default:
                     throw new InvalidOperationException("Endpoint inesperado: " + path);

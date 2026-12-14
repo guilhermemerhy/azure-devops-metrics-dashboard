@@ -59,9 +59,11 @@ Para usar apenas um nome via variáveis, defina o segundo valor como vazio. Para
 - **Code (Read)** — `vso.code` (repositórios, PRs e pushes).
 - **Build (Read)** — `vso.build` (execuções de build).
 - **Work Items (Read)** — `vso.work` (Demand e seus itens pai para a aba Feature Flags).
-- **Environment (Read & manage)** — `vso.environment_manage` (escopo exigido pela API de ambientes e histórico de deploy; o dashboard só faz leitura).
+- **Release (Read)** — `vso.release` (histórico de deploy e artefatos dos releases clássicos). Não é necessário dar acesso aos ambientes YAML.
 
 A conta do PAT também precisa ter acesso ao projeto, aos repositórios, aos pipelines e aos ambientes consultados. O app não tem login próprio: não o exponha em rede sem autenticação e controle de acesso à frente dele.
+
+O dashboard ignora repositórios que o Azure DevOps marca como desabilitados (`isDisabled`) ou em manutenção (`isInMaintenance`). O cache em memória de repositórios e dos dados de uma consulta dura 5 minutos por padrão (`AzureDevOps__CacheMinutes`; use `0` para desativar). A chave dos dados inclui a organização, o projeto, as datas e os repositórios selecionados; trocar apenas o agrupamento não refaz a busca. `AzureDevOps__MaxConcurrency` limita as chamadas HTTP simultâneas (padrão: 4).
 
 ## Como são calculadas as métricas
 
@@ -73,18 +75,18 @@ A conta do PAT também precisa ter acesso ao projeto, aos repositórios, aos pip
 | Média de linhas alteradas por PR | Para PRs criados no período, soma de linhas adicionadas e removidas na última iteração comparada com o commit em comum, dividida pelos PRs que puderam ser medidos. Uma linha substituída conta como uma remoção e uma adição. |
 | Repositórios mais alterados | O gráfico exibe até oito repositórios com mais operações de Git push no período (não linhas modificadas nem número de commits). |
 | Duração média de build | Minutos entre início e término de execuções concluídas no período, sem o tempo em fila, atribuídas ao repositório primário Azure Repos Git do build. |
-| Deploys em PRD | Registros de deploy YAML com status `succeeded` e término no período nos ambientes configurados. Cada registro bem-sucedido conta uma vez. Releases clássicos não são incluídos. |
+| Deploys em PRD | Tentativas de deploy de releases clássicos com status `succeeded` e término no período nos ambientes configurados. Cada tentativa bem-sucedida conta uma vez. Deploys YAML não são incluídos. |
 | Lead time de mudanças (DORA) | Mediana e média das horas entre a mesclagem do PR e o fim da primeira entrega bem-sucedida em PRD que incluiu a alteração. O cartão informa o número de PRs medidos. |
 
-Os deploys são associados ao repositório primário do build por meio do plano ou da execução proprietária. Deploys sem associação conhecida entram apenas no total com **Todos os repositórios**. Se nenhum ambiente configurado for encontrado, a métrica de PRD aparece como indisponível. As médias gerais são ponderadas pelo número de eventos, não pela quantidade de repositórios. As datas são inclusivas, em UTC, e o intervalo é de até 366 dias. A semana começa na segunda-feira.
+O dashboard consulta a API de releases clássicos em `vsrm.dev.azure.com` e compara o nome do ambiente sem diferenciar maiúsculas de minúsculas. Usa o artefato primário (ou o único, se não houver primário) quando é do tipo Build e o associa ao repositório Azure Repos Git da execução indicada. Artefatos não Build, ambíguos ou sem build/repositório identificado só entram no total com **Todos os repositórios**. Se a API omitir a data de conclusão, usa a data da última modificação da tentativa concluída. Sem tentativas concluídas nos ambientes configurados a partir do início do período, a métrica de PRD aparece como indisponível. As médias gerais são ponderadas pelo número de eventos, não pela quantidade de repositórios. As datas são inclusivas, em UTC, e o intervalo é de até 366 dias. A semana começa na segunda-feira.
 
 A média de linhas usa a API de iterações e alterações do PR (`$compareTo=0`) e busca os blobs necessários para calcular o diff por linha. Arquivos binários, ponteiros Git LFS, links simbólicos e submódulos não contam. São considerados textos UTF-8 ou com BOM, ignorando diferenças apenas no terminador de linha. PRs sem diff acessível ou acima dos limites de cálculo (500 arquivos, 1 MiB por blob ou mais de 4.000 edições em um arquivo com mudanças dos dois lados após aparar prefixo e sufixo comuns) ficam fora da média; o dashboard indica a cobertura. PRs medidos com zero linhas alteradas entram na média.
 
-Para o lead time DORA, o intervalo e os agrupamentos seguem a **data de mesclagem**. São considerados apenas PRs concluídos destinados a `refs/heads/main` ou `refs/heads/master`. O deploy também precisa vir de um build de uma dessas branches, no mesmo repositório primário, cujo commit de origem seja o commit de mesclagem (`lastMergeCommit`) ou um descendente comprovado pelo commit comum na API Git. A primeira entrega pode ocorrer depois do fim do intervalo selecionado. PRs sem deploy comprovado não entram na mediana nem na média. Artefatos de outro repositório, releases clássicos e alterações replicadas por cherry-pick que não preservam o commit não são correlacionados.
+Para o lead time DORA, o intervalo e os agrupamentos seguem a **data de mesclagem**. São considerados apenas PRs concluídos destinados a `refs/heads/main` ou `refs/heads/master`. O deploy também precisa vir de um build de uma dessas branches, no mesmo repositório primário, cujo commit de origem seja o commit de mesclagem (`lastMergeCommit`) ou um descendente comprovado pelo commit comum na API Git. A primeira entrega pode ocorrer depois do fim do intervalo selecionado. PRs sem deploy comprovado não entram na mediana nem na média. Artefatos de outro repositório e alterações replicadas por cherry-pick que não preservam o commit não são correlacionados.
 
 ## DORA: frequência, falhas e recuperação
 
-- **Frequência de deploy:** deploys YAML bem-sucedidos em PRD por dia corrido do intervalo (inclusive em agrupamentos parciais).
+- **Frequência de deploy:** deploys clássicos bem-sucedidos em PRD por dia corrido do intervalo (inclusive em agrupamentos parciais).
 - **Taxa de falha de mudanças:** percentual de deploys concluídos com resultado explícito de sucesso ou falha que falharam ou cujo próximo sucesso, no mesmo repositório, pipeline e ambiente, foi um hotfix/rollback em até 24 horas. Cancelamentos sem resultado explícito de falha não entram. O sinal de remediação usa os prefixos da branch de origem em `AzureDevOps:RemediationBranchPrefixes` e não detecta correções feitas diretamente em `main`.
 - **MTTR:** média do tempo entre cada deploy explicitamente falho e o próximo deploy bem-sucedido do mesmo repositório, pipeline e ambiente. A recuperação pode ocorrer após o período filtrado; falhas sem recuperação observada ficam fora da média.
 

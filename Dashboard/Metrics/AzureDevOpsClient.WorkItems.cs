@@ -21,14 +21,15 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         {
             var statement = FormattableString.Invariant($"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = '{escapedType}' AND [System.Id] > {lastId} ORDER BY [System.Id] ASC");
             var page = await PostJson<WorkItemQueryDto>(wiql, new { query = statement }, cancellationToken);
-            var ids = page.WorkItems.Select(item => item.Id).ToArray();
+            var references = page.WorkItems ?? [];
+            var ids = references.OfType<WorkItemReference>().Select(item => item.Id).ToArray();
             if (ids.Length == 0)
                 break;
             var next = ids.Max();
             if (next <= lastId)
                 throw new JsonException("O Azure DevOps repetiu uma página de work items.");
             demands.AddRange(await ReadWorkItems(ids, cancellationToken));
-            if (ids.Length < WorkItemPageSize)
+            if (references.Length < WorkItemPageSize)
                 break;
             lastId = next;
         }
@@ -52,7 +53,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
                 ["errorPolicy"] = "omit"
             };
             var response = await PostJson<Envelope<WorkItemDto>>(url, payload, cancellationToken);
-            result.AddRange(response.Value.Select(ToWorkItem));
+            result.AddRange((response.Value ?? []).OfType<WorkItemDto>().Where(item => item.Fields is not null).Select(ToWorkItem));
         }
         return result;
     }
@@ -67,18 +68,19 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
 
     private FlagWorkItem ToWorkItem(WorkItemDto dto)
     {
-        string? Text(string name) => dto.Fields.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String
+        var fields = dto.Fields ?? [];
+        string? Text(string name) => fields.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() : null;
-        DateTimeOffset? Date(string name) => dto.Fields.TryGetValue(name, out var value)
+        DateTimeOffset? Date(string name) => fields.TryGetValue(name, out var value)
             && value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out var date) ? date : null;
-        int? parent = dto.Fields.TryGetValue("System.Parent", out var item) && item.ValueKind == JsonValueKind.Number
+        int? parent = fields.TryGetValue("System.Parent", out var item) && item.ValueKind == JsonValueKind.Number
             && item.TryGetInt32(out var id) ? id : null;
-        var parentLink = dto.Relations?.FirstOrDefault(relation => relation.Rel == "System.LinkTypes.Hierarchy-Reverse");
+        var parentLink = dto.Relations?.FirstOrDefault(relation => relation?.Rel == "System.LinkTypes.Hierarchy-Reverse");
         if (parent is null && Uri.TryCreate(parentLink?.Url, UriKind.Absolute, out var parentUrl)
-            && int.TryParse(parentUrl.Segments[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var linkedId))
+            && int.TryParse(parentUrl.Segments.LastOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out var linkedId))
             parent = linkedId;
         string? assignedTo = null;
-        if (dto.Fields.TryGetValue("System.AssignedTo", out var identity) && identity.ValueKind == JsonValueKind.Object
+        if (fields.TryGetValue("System.AssignedTo", out var identity) && identity.ValueKind == JsonValueKind.Object
             && identity.TryGetProperty("displayName", out var displayName) && displayName.ValueKind == JsonValueKind.String)
             assignedTo = displayName.GetString();
         var project = Uri.EscapeDataString(Text("System.TeamProject") ?? _settings.Project.Trim());
@@ -88,7 +90,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
     }
 
     private sealed record WorkItemReference(int Id);
-    private sealed record WorkItemQueryDto(WorkItemReference[] WorkItems);
+    private sealed record WorkItemQueryDto(WorkItemReference?[]? WorkItems);
     private sealed record WorkItemRelation(string Rel, string? Url);
-    private sealed record WorkItemDto(int Id, Dictionary<string, JsonElement> Fields, WorkItemRelation[]? Relations);
+    private sealed record WorkItemDto(int Id, Dictionary<string, JsonElement>? Fields, WorkItemRelation?[]? Relations);
 }

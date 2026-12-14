@@ -15,7 +15,7 @@ public sealed partial class AzureDevOpsClient
     {
         var results = new PullRequest[pulls.Length];
         await Parallel.ForEachAsync(Enumerable.Range(0, pulls.Length),
-            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (index, ct) =>
+            Parallelism(token), async (index, ct) =>
             {
                 var pr = pulls[index];
                 var mergedInPeriod = SameId(pr.Status, "completed") && pr.ClosedDate is { } closed && query.Contains(closed);

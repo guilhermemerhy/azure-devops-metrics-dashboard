@@ -2,22 +2,51 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace Dashboard.Metrics;
 
-public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptions> options) : IMetricsSource
+public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptions> options, IMemoryCache? cache = null) : IMetricsSource
 {
     private const int PageSize = 100;
     private readonly AzureDevOpsOptions _settings = options.Value;
 
-    public async Task<IReadOnlyList<Repository>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
-        (await ReadPages<GitRepository>("git/repositories", [], PageKind.Token, cancellationToken))
-            .Where(r => r.IsDisabled != true).Select(r => new Repository(r.Id, r.Name)).ToArray();
+    private Task<List<GitRepository>> LoadRepositoryCatalog(CancellationToken token) =>
+        Cached(("repositories", OrganizationUrl, _settings.Project.Trim()),
+            () => ReadPages<GitRepository>("git/repositories", [], PageKind.Token, token));
 
-    public async Task<SourceData> LoadAsync(MetricsQuery query, CancellationToken cancellationToken)
+    private static Repository[] ActiveRepositories(IEnumerable<GitRepository> catalog) =>
+        catalog.Where(r => !r.IsInactive).Select(r => new Repository(r.Id, r.Name)).ToArray();
+
+    public async Task<IReadOnlyList<Repository>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
+        ActiveRepositories(await LoadRepositoryCatalog(cancellationToken));
+
+    public Task<SourceData> LoadAsync(MetricsQuery query, CancellationToken cancellationToken) =>
+        Cached(("dashboard", OrganizationUrl, _settings.Project.Trim(), query.From, query.To,
+            JsonSerializer.Serialize(query.RepositoryIds.Order(StringComparer.Ordinal)),
+            JsonSerializer.Serialize(_settings.ProductionEnvironments)), () => LoadUncachedAsync(query, cancellationToken));
+
+    private async Task<T> Cached<T>(object key, Func<Task<T>> load)
     {
-        var repositories = await GetRepositoriesAsync(cancellationToken);
+        if (cache is null || _settings.CacheMinutes == 0)
+            return await load();
+        if (cache.TryGetValue<T>(key, out var cached) && cached is not null)
+            return cached;
+
+        var result = await load();
+        cache.Set(key, result, TimeSpan.FromMinutes(_settings.CacheMinutes));
+        return result;
+    }
+
+    private ParallelOptions Parallelism(CancellationToken token) =>
+        new() { MaxDegreeOfParallelism = _settings.MaxConcurrency, CancellationToken = token };
+
+    private async Task<SourceData> LoadUncachedAsync(MetricsQuery query, CancellationToken cancellationToken)
+    {
+        var catalog = await LoadRepositoryCatalog(cancellationToken);
+        var repositories = ActiveRepositories(catalog);
+        var inactiveIds = catalog.Where(repo => repo.IsInactive).Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var selected = repositories.Where(r => query.IncludesRepository(r.Id)).ToArray();
         if (!query.IncludesAllRepositories && selected.Length != query.RepositoryIds.Count)
             return new SourceData(repositories, [], [], [], []);
@@ -30,18 +59,20 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         var closed = LoadPullRequests("closed");
         var pushes = LoadPushes();
         var builds = LoadBuilds(from, to, singleRepositoryId, cancellationToken);
-        var environments = ReadPages<EnvironmentDto>("distributedtask/environments", [], PageKind.Token, cancellationToken);
-        await Task.WhenAll(created, closed, pushes, builds, environments);
+        var releases = LoadClassicAttempts(query, cancellationToken);
 
-        var matchingEnvironments = environments.Result
-            .Where(e => _settings.ProductionEnvironments.Any(n => SameId(n.Trim(), e.Name))).ToArray();
-        var deployments = LoadDeployments(matchingEnvironments, builds.Result, query, cancellationToken);
-        var pullRequests = closed.Result.Concat(created.Result).DistinctBy(p => (p.Repository.Id, p.PullRequestId))
-            .Where(p => repositoryIds.Contains(p.Repository.Id)).ToArray();
-        var measured = TranslatePullRequests(pullRequests, query, cancellationToken);
-        await Task.WhenAll(deployments, measured);
-        var prsWithLeadTimes = await DoraLeadTime.MeasureAsync(measured.Result, deployments.Result, query,
-            BuildContainsCommit, cancellationToken);
+        async Task<PullRequest[]> MeasurePullRequests()
+        {
+            await Task.WhenAll(created, closed);
+            var pullRequests = closed.Result.Concat(created.Result).DistinctBy(p => (p.Repository.Id, p.PullRequestId))
+                .Where(p => repositoryIds.Contains(p.Repository.Id)).ToArray();
+            return await TranslatePullRequests(pullRequests, query, cancellationToken);
+        }
+        var measured = MeasurePullRequests();
+        await Task.WhenAll(builds, releases, pushes, measured);
+        var deployments = await MapClassicAttempts(releases.Result, builds.Result, inactiveIds, cancellationToken);
+        var prsWithLeadTimes = await DoraLeadTime.MeasureAsync(measured.Result, deployments, query,
+            BuildContainsCommit, cancellationToken, _settings.MaxConcurrency);
         return new SourceData(
             repositories,
             prsWithLeadTimes,
@@ -49,8 +80,8 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             builds.Result.Where(b => b.Repository is { Type: "TfsGit" } r && repositoryIds.Contains(r.Id)
                 && b.StartTime.HasValue && b.FinishTime.HasValue)
                 .Select(b => new BuildRun(b.Repository!.Id, b.StartTime!.Value, b.FinishTime!.Value)).ToArray(),
-            deployments.Result,
-            matchingEnvironments.Length > 0);
+            deployments,
+            releases.Result.Length > 0);
 
         Task<List<PullRequestDto>> LoadPullRequests(string timeType)
         {
@@ -70,7 +101,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         {
             var items = new Push[selected.Length][];
             await Parallel.ForEachAsync(Enumerable.Range(0, selected.Length),
-                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+                Parallelism(cancellationToken),
                 async (index, token) =>
                 {
                     var repo = selected[index];
@@ -97,66 +128,20 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         return ReadPages<BuildDto>("build/builds", parameters, PageKind.Token, token);
     }
 
-    private async Task<Deployment[]> LoadDeployments(EnvironmentDto[] environments, List<BuildDto> builds,
-        MetricsQuery query, CancellationToken token)
-    {
-        var records = new List<(int EnvironmentId, DeploymentDto Record)>();
-        foreach (var environment in environments)
-        {
-            var history = await ReadPages<DeploymentDto>($"distributedtask/environments/{environment.Id}/environmentdeploymentrecords",
-                [], PageKind.Token, token, "top");
-            records.AddRange(history.DistinctBy(d => d.Id)
-                .Where(d => d.FinishTime is { } end && end >= query.Start
-                    && (SameId(d.Result, "succeeded") || SameId(d.Result, "failed")))
-                .Select(record => (environment.Id, record)));
-        }
-
-        var byId = builds.DistinctBy(b => b.Id).ToDictionary(b => b.Id);
-        var missingIds = records.Select(item => OwnerRunId(item.Record)).OfType<int>().Distinct().Where(id => !byId.ContainsKey(id));
-        foreach (var ids in missingIds.Chunk(PageSize).ToArray())
-        {
-            var result = await ReadPages<BuildDto>("build/builds", new() { ["buildIds"] = string.Join(",", ids) }, PageKind.Token, token);
-            foreach (var build in result)
-                byId.TryAdd(build.Id, build);
-        }
-        var byPlan = byId.Values.SelectMany(b => PlanIds(b).Select(plan => (plan, b)))
-            .GroupBy(pair => pair.plan).ToDictionary(g => g.Key, g => g.First().b);
-
-        return records.Select(item =>
-        {
-            var (environmentId, record) = item;
-            BuildDto? build = null;
-            if (record.PlanId is { } plan)
-                byPlan.TryGetValue(plan, out build);
-            if (build is null && OwnerRunId(record) is { } id && byId.TryGetValue(id, out var owner)
-                && (record.PlanId is not { } expected || !PlanIds(owner).Any() || PlanIds(owner).Contains(expected)))
-                build = owner;
-            return new Deployment(build?.Repository is { Type: "TfsGit" } repository ? repository.Id : null,
-                record.FinishTime!.Value, build?.SourceBranch, build?.SourceVersion, SameId(record.Result, "succeeded"),
-                build?.Definition?.Id, environmentId);
-        }).ToArray();
-    }
-
-    private static IEnumerable<Guid> PlanIds(BuildDto build) =>
-        (build.Plans ?? []).Append(build.OrchestrationPlan).Select(p => p?.PlanId).OfType<Guid>();
-
-    private static int? OwnerRunId(DeploymentDto deployment) =>
-        deployment.Owner?.Id is > 0 and var id ? id : null;
-
     private async Task<List<T>> ReadPages<T>(string path, Dictionary<string, string?> parameters, PageKind kind,
-        CancellationToken token, string pageSizeParameter = "$top")
+        CancellationToken token, string? scope = null)
     {
         var result = new List<T>();
         var seenTokens = new HashSet<string>(StringComparer.Ordinal);
         if (path != "git/repositories")
-            parameters[pageSizeParameter] = PageSize.ToString(CultureInfo.InvariantCulture);
+            parameters["$top"] = PageSize.ToString(CultureInfo.InvariantCulture);
 
         while (true)
         {
             if (kind == PageKind.Offset)
                 parameters["$skip"] = result.Count.ToString(CultureInfo.InvariantCulture);
 
-            using var response = await http.GetAsync(ApiUrl(path, parameters), token);
+            using var response = await http.GetAsync(ApiUrl(path, parameters, scope: scope), token);
             response.EnsureSuccessStatusCode();
             var values = (await response.Content.ReadFromJsonAsync<Envelope<T>>(cancellationToken: token))?.Value
                 ?? throw new JsonException("O Azure DevOps não retornou uma lista válida.");
@@ -164,7 +149,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
 
             if (kind == PageKind.Offset)
             {
-                if (values.Length == 0)
+                if (values.Length < PageSize)
                     break;
             }
             else
@@ -182,9 +167,9 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
 
     private string OrganizationUrl => $"https://dev.azure.com/{Uri.EscapeDataString(_settings.Organization.Trim())}";
 
-    private string ApiUrl(string path, Dictionary<string, string?> parameters, bool includeProject = true)
+    private string ApiUrl(string path, Dictionary<string, string?> parameters, bool includeProject = true, string? scope = null)
     {
-        var scope = includeProject ? $"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}" : OrganizationUrl;
+        scope ??= includeProject ? $"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}" : OrganizationUrl;
         parameters["api-version"] = "7.1";
         return QueryHelpers.AddQueryString($"{scope}/_apis/{path}", parameters);
     }
@@ -194,7 +179,10 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
 
     private enum PageKind { Offset, Token }
     private sealed record Envelope<T>(T[] Value);
-    private sealed record GitRepository(string Id, string Name, bool? IsDisabled);
+    private sealed record GitRepository(string Id, string Name, bool? IsDisabled, bool? IsInMaintenance)
+    {
+        public bool IsInactive => IsDisabled == true || IsInMaintenance == true;
+    }
     private sealed record PullRequestDto(int PullRequestId, GitRepository Repository, DateTimeOffset CreationDate,
         DateTimeOffset? ClosedDate, string Status, bool? SupportsIterations, ForkDto? ForkSource,
         string? TargetRefName, CommitRefDto? LastMergeCommit, IdentityDto? CreatedBy, string? Title, IdentityDto[]? Reviewers);
@@ -202,11 +190,8 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     private sealed record IdentityDto(string? Id, string? DisplayName);
     private sealed record ForkDto(GitRepository? Repository);
     private sealed record PushDto(int PushId, DateTimeOffset Date);
-    private sealed record PlanDto(Guid? PlanId);
     private sealed record BuildRepository(string Id, string Type);
     private sealed record BuildDto(int Id, BuildRepository? Repository, DateTimeOffset? StartTime, DateTimeOffset? FinishTime,
-        PlanDto? OrchestrationPlan, PlanDto[]? Plans, string? SourceBranch, string? SourceVersion, OwnerDto? Definition);
-    private sealed record EnvironmentDto(int Id, string Name);
+        string? SourceBranch, string? SourceVersion);
     private sealed record OwnerDto(int Id);
-    private sealed record DeploymentDto(int Id, DateTimeOffset? FinishTime, string? Result, OwnerDto? Owner, Guid? PlanId);
 }

@@ -46,4 +46,6 @@ public sealed class AzureDevOpsOptions
     public string Project { get; set; } = "";
     public string[] ProductionEnvironments { get; set; } = [];
     public string[] RemediationBranchPrefixes { get; set; } = [];
+    public int CacheMinutes { get; set; } = 5;
+    public int MaxConcurrency { get; set; } = 4;
 }
