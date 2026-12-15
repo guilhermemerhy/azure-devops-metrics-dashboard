@@ -136,7 +136,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         await Task.WhenAll(builds, releases, pushes, measured, detection);
         var prs = measured.Result.SelectMany(pull => pull.Layers.Select(layer => pull.Basic with { Layer = layer })).ToArray();
         var deployments = (await MapClassicAttempts(releases.Result, builds.Result, inactiveIds, cancellationToken))
-            .Select(d => d with { Layer = MetricLayers.ForDeploy(d.Details) }).ToArray();
+            .Select(row => row.Deployment with { Layer = MetricLayers.ForDeploy(row.Deployment.Details) }).ToArray();
         var buildRuns = builds.Result.Where(b => b.Repository is { Type: "TfsGit" } r && repositoryIds.Contains(r.Id)
                 && b.StartTime.HasValue && b.FinishTime.HasValue)
             .Select(b => new BuildRun(b.Repository!.Id, b.StartTime!.Value, b.FinishTime!.Value,
@@ -164,6 +164,9 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         var lines = MeasurePullLines(measured.Result, cancellationToken);
         var reviews = MeasurePullReviews(measured.Result, cancellationToken);
         var remaining = new List<Task> { leadTimes, lines, reviews };
+        var pending = publishBasic is null ? null : LoadPendingProduction(active, builds.Result, inactiveIds, cancellationToken);
+        if (pending is not null)
+            remaining.Add(pending);
         var all = Task.WhenAll(remaining);
         while (remaining.Count != 0)
         {
@@ -182,6 +185,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             var leadResults = leadTimes.IsCompletedSuccessfully ? leadTimes.Result : null;
             return basic with
             {
+                PendingProduction = pending is { IsCompletedSuccessfully: true } ? pending.Result : null,
                 PullRequests = basic.PullRequests.Select((pr, index) => pr with
                 {
                     LinesChanged = lineResults?[index], ReviewHours = reviewResults?[index]?.Review,

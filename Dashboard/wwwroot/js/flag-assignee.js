@@ -3,8 +3,13 @@
     const normalize = value => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
     const format = new Intl.NumberFormat("pt-BR");
 
+    let selectedBoards = new Set();
+    const boardOptions = () => [...document.querySelectorAll(".flag-board-option")];
+
     function filterLists() {
         const search = normalize(input.value.trim());
+        const boards = new Set(boardOptions().map(option => option.firstElementChild.value)
+            .filter(id => selectedBoards.has(id)));
         for (const section of document.querySelectorAll(".flag-panel")) {
             const badge = section.querySelector("[data-flag-count]");
             const navBadge = document.querySelector(`[data-flag-nav-count="${section.id}"]`);
@@ -12,8 +17,10 @@
             let count = 0;
             if (table) {
                 for (const assignee of table.querySelectorAll("[data-flag-assignee]")) {
-                    const matches = normalize(assignee.textContent).includes(search);
-                    assignee.closest("tr").hidden = !matches;
+                    const row = assignee.closest("tr");
+                    const matches = normalize(assignee.textContent).includes(search)
+                        && (!boards.size || row.dataset.flagBoards.split(",").some(id => boards.has(id)));
+                    row.hidden = !matches;
                     if (matches) count++;
                 }
                 table.hidden = count === 0;
@@ -34,12 +41,66 @@
         filterLists();
     });
 
-    function restoreSearch() {
-        input.value = new URLSearchParams(window.location.search).get(input.name) ?? "";
+    function renderBoards() {
+        const search = document.getElementById("flag-board-search");
+        if (!search) return;
+        const term = normalize(search.value.trim());
+        let visible = 0, selected = 0;
+        for (const option of boardOptions()) {
+            option.hidden = !normalize(option.textContent).includes(term);
+            if (!option.hidden) visible++;
+            const checkbox = option.firstElementChild;
+            checkbox.checked = selectedBoards.has(checkbox.value);
+            if (checkbox.checked) selected++;
+        }
+        const results = document.getElementById("flag-board-results");
+        results.hidden = !term || visible === 0;
+        results.textContent = visible === 1 ? "Selecionar 1 resultado" : `Selecionar todos os ${format.format(visible)} resultados`;
+        document.getElementById("flag-board-empty").hidden = visible !== 0;
+        document.getElementById("flag-board-all").setAttribute("aria-pressed", selected === 0);
+        document.getElementById("flag-board-count").textContent = selected === 0 ? "Todos os boards"
+            : `${format.format(selected)} ${selected === 1 ? "board selecionado" : "boards selecionados"}`;
+    }
+
+    function updateBoards() {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("board");
+        for (const id of selectedBoards) url.searchParams.append("board", id);
+        history.replaceState(history.state, "", url);
+        renderBoards();
         filterLists();
     }
 
-    document.addEventListener("snapshot:render", filterLists);
+    document.addEventListener("input", event => {
+        if (event.target.id === "flag-board-search") renderBoards();
+    });
+    document.addEventListener("change", event => {
+        if (!event.target.matches(".flag-board-option input")) return;
+        if (event.target.checked) selectedBoards.add(event.target.value);
+        else selectedBoards.delete(event.target.value);
+        updateBoards();
+    });
+    document.addEventListener("click", event => {
+        if (event.target.id === "flag-board-all") selectedBoards.clear();
+        else if (event.target.id === "flag-board-results")
+            for (const option of boardOptions().filter(option => !option.hidden))
+                selectedBoards.add(option.firstElementChild.value);
+        else return;
+        updateBoards();
+    });
+
+    function restoreSearch() {
+        const query = new URLSearchParams(window.location.search);
+        input.value = query.get(input.name) ?? "";
+        selectedBoards = new Set(query.getAll("board"));
+        renderBoards();
+        filterLists();
+    }
+
+    document.addEventListener("snapshot:render", () => {
+        renderBoards();
+        filterLists();
+    });
     window.addEventListener("popstate", restoreSearch);
     restoreSearch();
 })();

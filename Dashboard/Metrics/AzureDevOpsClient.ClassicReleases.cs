@@ -23,7 +23,7 @@ public sealed partial class AzureDevOpsClient
             .Where(outcome => outcome.Finished >= query.Start).DistinctBy(outcome => outcome.Attempt.Id).ToArray();
     }
 
-    private async Task<Deployment[]> MapClassicAttempts(ClassicOutcome[] outcomes, List<BuildDto> builds,
+    private async Task<(int AttemptId, Deployment Deployment)[]> MapClassicAttempts(ClassicOutcome[] outcomes, List<BuildDto> builds,
         HashSet<string> inactiveIds, CancellationToken token)
     {
         var releaseIds = outcomes.Select(outcome => outcome.Attempt.Release?.Id).OfType<int>().Where(id => id > 0).Distinct();
@@ -63,8 +63,8 @@ public sealed partial class AzureDevOpsClient
                 byId.TryAdd(build.Id, build);
         });
 
-        var deployments = new List<Deployment>();
-        foreach (var (attempt, finished, succeeded) in outcomes)
+        var deployments = new List<(int, Deployment)>();
+        foreach (var (attempt, finished, succeeded, rejected) in outcomes)
         {
             BuildDto? build = null;
             if (releaseArtifacts.TryGetValue(attempt.Release?.Id ?? 0, out var artifact))
@@ -72,12 +72,12 @@ public sealed partial class AzureDevOpsClient
             var repository = build?.Repository is { Type: "TfsGit" } git ? git.Id : null;
             if (repository is not null && inactiveIds.Contains(repository))
                 continue;
-            deployments.Add(new(repository, finished, build?.SourceBranch, build?.SourceVersion,
+            deployments.Add((attempt.Id, new(repository, finished, build?.SourceBranch, build?.SourceVersion,
                 succeeded, attempt.ReleaseDefinition?.Id, attempt.DefinitionEnvironmentId,
                 new(attempt.Release?.Name, attempt.ReleaseDefinition?.Name, attempt.ReleaseEnvironment?.Name,
                     attempt.Release?.Id is > 0 and var releaseId
                         ? FormattableString.Invariant($"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_releaseProgress?_a=release-pipeline-progress&releaseId={releaseId}")
-                        : null)));
+                        : null), PostDeploymentRejected: rejected)));
         }
         return deployments.ToArray();
     }
@@ -88,9 +88,6 @@ public sealed partial class AzureDevOpsClient
     {
         public ClassicOutcome? GetOutcome()
         {
-            if (SameId(DeploymentStatus, "partiallySucceeded"))
-                return null;
-
             var finished = CompletedOn is { } date && date != default ? date : LastModifiedOn ?? default;
             var manual = (PostDeployApprovals ?? []).OfType<ClassicApproval>().Where(approval => !approval.IsAutomated).ToArray();
             DateTimeOffset? DecisionTime(ClassicApproval approval) =>
@@ -98,7 +95,7 @@ public sealed partial class AzureDevOpsClient
 
             var rejected = manual.Where(approval => SameId(approval.Status, "rejected")).ToArray();
             if (rejected.Length > 0)
-                return new(this, rejected.Min(DecisionTime) ?? LastModifiedOn ?? finished, false);
+                return new(this, rejected.Min(DecisionTime) ?? LastModifiedOn ?? finished, false, true);
             if (SameId(DeploymentStatus, "failed"))
                 return new(this, finished, false);
             if (!SameId(DeploymentStatus, "succeeded") || manual.Any(approval => !SameId(approval.Status, "approved")))
@@ -109,7 +106,7 @@ public sealed partial class AzureDevOpsClient
         }
     }
 
-    private sealed record ClassicOutcome(ClassicAttempt Attempt, DateTimeOffset Finished, bool Succeeded);
+    private sealed record ClassicOutcome(ClassicAttempt Attempt, DateTimeOffset Finished, bool Succeeded, bool Rejected = false);
     private sealed record ClassicApproval(string? Status, bool IsAutomated, DateTimeOffset? ModifiedOn);
     private sealed record ClassicEnvironment(string? Name);
     private sealed record ClassicReleaseReference(int Id, string? Name);

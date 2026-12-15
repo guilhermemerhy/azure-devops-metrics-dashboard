@@ -57,6 +57,7 @@ dotnet run --project Dashboard --urls http://localhost:5000
 Para usar apenas um nome via variáveis, defina o segundo valor como vazio. Para mais nomes, adicione novos índices à lista. O PAT é lido exclusivamente da variável de ambiente `AZURE_DEVOPS_PAT` do processo: não o inclua no appsettings, código, GitHub ou navegador. Crie um PAT com validade limitada para a organização, com os escopos:
 
 - **Code (Read)** — `vso.code` (repositórios, PRs e pushes).
+- **Project and Team (Read)** — `vso.project` (lista de times para o filtro de boards).
 - **Build (Read)** — `vso.build` (execuções de build).
 - **Work Items (Read)** — `vso.work` (Demand e seus itens pai para a aba Feature Flags).
 - **Release (Read)** — `vso.release` (histórico de deploy e artefatos dos releases clássicos). Não é necessário dar acesso aos ambientes YAML.
@@ -107,13 +108,19 @@ Para o lead time DORA, o intervalo e os agrupamentos seguem a **data de mesclage
 
 ## DORA: frequência, falhas e recuperação
 
-Nos releases clássicos, apenas as **aprovações manuais pós-deploy** afetam o resultado da tentativa. Uma rejeição conta como falha na data da primeira rejeição, mesmo se a API não reportar o deploy como falho. Quando o status do deploy é `succeeded`, a tentativa fica fora das métricas enquanto houver uma aprovação manual sem decisão; com todas aprovadas, conta como sucesso na data da última aprovação, usada para frequência, lead time e recuperação. Aprovações automáticas são ignoradas; sem aprovações manuais, valem o status e o término do deploy. Tentativas com status `partiallySucceeded` ficam fora, mesmo quando há rejeição.
+Nos releases clássicos, uma rejeição **manual pós-deploy** conta como falha na data da primeira rejeição, independentemente do status reportado pelo deploy. Quando o status é `succeeded`, a tentativa fica fora das métricas enquanto houver aprovação manual sem decisão; com todas aprovadas, conta como sucesso na data da última aprovação. Aprovações automáticas são ignoradas; sem aprovações manuais, o sucesso usa o horário de término do deploy.
 
 - **Frequência de deploy:** deploys clássicos bem-sucedidos em PRD por dia corrido do intervalo (inclusive em agrupamentos parciais).
-- **Taxa de falha de mudanças:** percentual das tentativas classificadas como sucesso ou falha que falharam (por status do deploy ou por rejeição manual) ou cujo próximo sucesso, no mesmo repositório, pipeline e ambiente, foi um hotfix/rollback em até 24 horas. Cancelamentos sem falha nem rejeição não entram. O sinal de remediação usa os prefixos da branch de origem em `AzureDevOps:RemediationBranchPrefixes` e não detecta correções feitas diretamente em `main`.
-- **MTTR:** média do tempo entre o término de uma tentativa falha (ou o horário da rejeição manual) e o próximo deploy bem-sucedido do mesmo repositório, pipeline e ambiente. A recuperação pode ocorrer após o período filtrado; falhas sem recuperação observada ficam fora da média.
+- **Taxa de falha de mudanças:** rejeições manuais pós-deploy divididas pela soma de sucessos e rejeições manuais pós-deploy. Falhas de execução sem rejeição continuam visíveis nos detalhes de entrega, mas não entram no numerador nem no denominador. O nome da branch (incluindo hotfix e rollback) não determina falha.
+- **MTTR:** média do tempo entre a rejeição manual e o próximo deploy bem-sucedido do mesmo repositório, pipeline e ambiente. A recuperação pode ocorrer após o período filtrado; rejeições sem recuperação observada ficam fora da média.
 
 As faixas do preview são referências heurísticas (Elite/Alta/Média/Baixa), não uma classificação oficial do time. Frequência: ≥1/dia, ≥1/semana, ≥1/mês de 30 dias, abaixo disso. Lead time: <24 h, <7 dias, <30 dias, acima. Falha: ≤5%, ≤10%, ≤15%, acima. MTTR: <1 h, <24 h, <7 dias, acima.
+
+## Mudanças aguardando produção
+
+Usa a branch padrão se for `main` ou `master`; caso contrário, procura `main` e depois `master`. Conta os commits alcançáveis na branch mas não no commit do artefato Build do último deploy clássico bem-sucedido no ambiente de produção configurado. A tabela respeita os repositórios selecionados e é independente do período e da camada: o histórico e a branch são do repositório inteiro. Os dias corridos em UTC desde o último deploy só aparecem quando há commits pendentes. Sem deploy associado ao repositório, o histórico da branch aparece como pendente e a tabela indica **Sem deploy registrado**. Se o commit do artefato não puder ser lido, a interface indica comparação indisponível. Deploys YAML, artefatos não identificados e cherry-picks não são inferidos.
+
+A coleta ocorre em segundo plano. A primeira consulta lê o histórico de deploys para não confundir um deploy antigo com ausência de deploy; a atualização seguinte busca apenas tentativas modificadas. O histórico e as comparações por par de commits ficam em memória.
 
 ## Metas de PR
 
@@ -149,6 +156,10 @@ A aba é de revisão, não remove flags nem altera work items. Ela tem duas list
 As duas listas excluem demandas em `Closed`, `Removed` ou nos estados de `ClosedStates`. Exigem uma tag inteira ou um trecho do título como `featureFlags`, `Feature Flags`, `feature-flag` ou `FF` (palavra inteira), sem distinguir maiúsculas e minúsculas. Mostram a pessoa atribuída à demanda (`System.AssignedTo`) ou **Não atribuído** quando o campo está vazio.
 
 Os critérios ficam em `FeatureFlags` no appsettings: `WorkItemType`, `ClosedStates` e `DaysThreshold`. Você também pode usar `FeatureFlags__WorkItemType`, `FeatureFlags__ClosedStates__0` (outros estados em índices adicionais) e `FeatureFlags__DaysThreshold`. No modo demonstração a aba tem exemplos fictícios.
+
+O filtro **Boards** usa os times do projeto do Azure DevOps. Uma demanda entra nos boards cujas áreas configuradas correspondam a `System.AreaPath`, incluindo subáreas somente quando o time assim o configurar. Uma demanda em mais de um board não é duplicada. Pesquise por nome, marque vários boards ou use **Todos** para limpar a seleção. O filtro combina com **Responsável**, atualiza as duas listas e fica na URL. Os cartões e o gráfico mostram a dívida geral do conjunto carregado, não o recorte interativo.
+
+Deixe `FeatureFlags:Teams` vazio para listar todos os times (e incluir os itens sem board na visão **Todos**) ou especifique uma lista de nomes de times para carregar somente suas áreas. Por variáveis de ambiente, use `FeatureFlags__Teams__0`, `FeatureFlags__Teams__1` etc. Se o diretório de boards estiver indisponível, as listas gerais continuam disponíveis sem filtro por board.
 
 ## Compilar e testar
 

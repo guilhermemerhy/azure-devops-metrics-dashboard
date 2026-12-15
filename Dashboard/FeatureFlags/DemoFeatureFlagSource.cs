@@ -27,6 +27,21 @@ public sealed class DemoFeatureFlagSource(TimeProvider clock) : IFeatureFlagSour
             new(501, "Feature", "Experiência pós-compra", "Closed", null, now.AddDays(-18), null, null),
             new(570, "Feature", "Notificações de inventário", "Closed", null, now.AddDays(-6), null, null)
         ];
-        return Task.FromResult(new FlagReviewItems(demands, parents));
+        FlagBoard[] boards =
+        [
+            new("commerce", "Comércio", [new(@"Demo\Comércio", true)]),
+            new("platform", "Plataforma", [new(@"Demo\Plataforma", false)]),
+            new("operations", "Operações", [new(@"Demo\Operações", true)])
+        ];
+        demands = demands.Select(item => item with
+        {
+            AreaPath = item.Id switch
+            {
+                516 or 635 => @"Demo\Operações",
+                614 or 640 => @"Demo\Plataforma",
+                _ => @"Demo\Comércio\Checkout"
+            }
+        }).ToArray();
+        return Task.FromResult(new FlagReviewItems(demands, parents, boards));
     }
 }

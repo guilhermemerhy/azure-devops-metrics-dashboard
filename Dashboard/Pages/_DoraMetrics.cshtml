@@ -9,9 +9,9 @@
             $"Mediana · média: {IndexModel.Duration(totals.AverageLeadTimeHours, "h")} · {IndexModel.Count(totals.DeployedPullRequests)} PRs",
             DoraDeployments.LeadTimeLevel(totals.MedianLeadTimeHours)),
         ("Taxa de falha de mudanças", IndexModel.Duration(totals.ChangeFailureRate, "%"),
-            "Falhas e sinais de hotfix ou rollback", DoraDeployments.FailureLevel(totals.ChangeFailureRate)),
+            "Somente rejeições manuais pós-deploy", DoraDeployments.FailureLevel(totals.ChangeFailureRate)),
         ("Tempo de recuperação (MTTR)", IndexModel.Duration(totals.RecoveryHours, "h"),
-            $"Média · {IndexModel.Count(totals.RecoverySamples)} falhas com recuperação observada",
+            $"Média · {IndexModel.Count(totals.RecoverySamples)} rejeições com recuperação observada",
             DoraDeployments.RecoveryLevel(totals.RecoveryHours))
     };
 }

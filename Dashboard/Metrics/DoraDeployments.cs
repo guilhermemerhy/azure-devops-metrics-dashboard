@@ -4,23 +4,18 @@ public static class DoraDeployments
 {
     public sealed record Sample(Deployment Deployment, bool CausedFailure, double? RecoveryHours);
 
-    public static IEnumerable<Sample> Measure(IEnumerable<Deployment> deployments, IEnumerable<string> remediationBranchPrefixes)
+    public static IEnumerable<Sample> Measure(IEnumerable<Deployment> deployments)
     {
-        var prefixes = remediationBranchPrefixes.Select(prefix => prefix.Trim()).Where(prefix => prefix.Length > 0).ToArray();
-        bool IsRemediation(Deployment deploy) => deploy.Succeeded && deploy.SourceBranch is { } branch
-            && prefixes.Any(prefix => branch.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-
-        foreach (var group in deployments.GroupBy(d => (d.RepositoryId?.ToUpperInvariant(), d.PipelineId, d.EnvironmentId, d.Layer)))
+        foreach (var group in deployments.Where(d => d.Succeeded || d.PostDeploymentRejected)
+                     .GroupBy(d => (d.RepositoryId?.ToUpperInvariant(), d.PipelineId, d.EnvironmentId)))
         {
-            var canCorrelate = group.Key.Item1 is not null && group.Key.PipelineId is not null;
+            var canCorrelate = group.Key.Item1 is not null && group.Key.PipelineId is not null && group.Key.EnvironmentId is not null;
             Deployment? nextSuccess = null;
             foreach (var deploy in group.OrderByDescending(d => d.Finished).ThenBy(d => d.Succeeded))
             {
                 var laterSuccess = canCorrelate && nextSuccess is not null && nextSuccess.Finished > deploy.Finished
                     ? nextSuccess : null;
-                var causedFailure = !deploy.Succeeded || (!IsRemediation(deploy) && laterSuccess is not null
-                    && laterSuccess.Finished - deploy.Finished <= TimeSpan.FromHours(24) && IsRemediation(laterSuccess));
-                yield return new(deploy, causedFailure, !deploy.Succeeded && laterSuccess is not null
+                yield return new(deploy, deploy.PostDeploymentRejected, deploy.PostDeploymentRejected && laterSuccess is not null
                     ? (laterSuccess.Finished - deploy.Finished).TotalHours : null);
                 if (deploy.Succeeded)
                     nextSuccess = deploy;

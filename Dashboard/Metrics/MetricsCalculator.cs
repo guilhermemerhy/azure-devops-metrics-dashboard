@@ -16,7 +16,7 @@ public static class MetricsCalculator
 {
     private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
 
-    public static DashboardMetrics Calculate(SourceData data, MetricsQuery query, IEnumerable<string>? remediationBranchPrefixes = null)
+    public static DashboardMetrics Calculate(SourceData data, MetricsQuery query)
     {
         var totals = new Accumulator();
         var repositories = data.Repositories
@@ -61,7 +61,7 @@ public static class MetricsCalculator
         foreach (var build in data.Builds)
             if (build.Finished >= build.Started)
                 Record(build.RepositoryId, build.Finished, set => set.Build((build.Finished - build.Started).TotalMinutes));
-        foreach (var sample in DoraDeployments.Measure(data.Deployments, remediationBranchPrefixes ?? []))
+        foreach (var sample in DoraDeployments.Measure(data.Deployments))
         {
             var deploy = sample.Deployment;
             if (data.ProductionEnvironmentFound && deploy.Succeeded && query.IncludesAllRepositories && query.Contains(deploy.Finished)

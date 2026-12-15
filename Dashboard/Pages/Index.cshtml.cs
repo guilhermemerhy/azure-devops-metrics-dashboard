@@ -25,6 +25,7 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
     public bool FrontendAvailable => Loading || Repositories.Any(repo => repo.HasFrontend
         && (Repositorio.Length == 0 || Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)));
     public DeliveryActivity? Delivery { get; private set; }
+    public IReadOnlyList<PendingProduction>? PendingProduction { get; private set; }
     public IReadOnlyList<PullRequestGoal> Goals { get; private set; } = [];
     public IReadOnlyList<StalePullRequest> StaleRequests { get; private set; } = [];
     public int StaleDays => flowOptions.Value.StaleDays;
@@ -106,6 +107,7 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
     {
         var ids = Repositories.Where(repo => query.IncludesRepository(repo.Id))
             .Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        PendingProduction = data.PendingProduction?.Where(row => ids.Contains(row.RepositoryId) && row.CommitCount is not 0).ToArray();
         if (!FrontendAvailable)
         {
             layer = MetricLayer.Backend;
@@ -114,7 +116,7 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
         var slices = (layer is { } selected ? [selected] : Enum.GetValues<MetricLayer>())
             .Select(value => (Layer: value, Data: MetricLayers.Select(data, ids, value, query.IncludesAllRepositories))).ToArray();
         Comparison = slices.Select(slice => new LayerMetrics(slice.Layer,
-            MetricsCalculator.Calculate(slice.Data, query, options.Value.RemediationBranchPrefixes))).ToArray();
+            MetricsCalculator.Calculate(slice.Data, query))).ToArray();
         if (slices.Length == 1)
         {
             var scoped = slices[0].Data;
@@ -131,6 +133,8 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
 
     public static string InputDate(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static string Count(int number) => number.ToString("N0");
+    public int DaysSince(DateTimeOffset at) =>
+        Math.Max(0, Today.DayNumber - DateOnly.FromDateTime(at.UtcDateTime).DayNumber);
     public static string Duration(double? number, string unit) => number is { } value ? $"{value:N1} {unit}" : "—";
     public static string DeployFrequency(double? number) => number is { } value ? $"{value:N2} /dia" : "—";
 }

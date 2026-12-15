@@ -15,6 +15,8 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
     {
         var escapedType = workItemType.Trim().Replace("'", "''", StringComparison.Ordinal);
         var demands = new List<FlagWorkItem>();
+        var rules = flagOptions?.Value ?? new FeatureFlagsOptions { WorkItemType = workItemType };
+        var boards = LoadFlagBoards(rules, cancellationToken);
         var wiql = ApiUrl("wit/wiql", new() { ["$top"] = WorkItemPageSize.ToString(CultureInfo.InvariantCulture) });
         var lastId = 0;
 
@@ -36,7 +38,6 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         }
 
         var knownIds = demands.Select(item => item.Id).ToHashSet();
-        var rules = flagOptions?.Value ?? new FeatureFlagsOptions { WorkItemType = workItemType };
         var closed = FeatureFlagReview.ClosedDemandStates(rules);
         var parents = demands.Where(item => !string.IsNullOrWhiteSpace(item.State) && !closed.Contains(item.State.Trim()))
             .Select(item => item.ParentId).OfType<int>()
@@ -60,7 +61,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
                 parentItems.Add(parent);
             }
         });
-        return new(demands, parentItems.ToArray());
+        return new(demands, parentItems.ToArray(), await boards);
     }
 
     private async Task<List<FlagWorkItem>> ReadWorkItems(IEnumerable<int> ids, CancellationToken cancellationToken)
@@ -110,7 +111,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         return new(dto.Id, Text("System.WorkItemType") ?? "", Text("System.Title") ?? "", Text("System.State") ?? "",
             parent, Date("Microsoft.VSTS.Common.ClosedDate"), Date("Microsoft.VSTS.Common.StateChangeDate"),
             $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}", assignedTo, parentLink is not null, Text("System.Tags"),
-            Date("System.CreatedDate"));
+            Date("System.CreatedDate"), Text("System.AreaPath"));
     }
 
     private sealed record WorkItemReference(int Id);

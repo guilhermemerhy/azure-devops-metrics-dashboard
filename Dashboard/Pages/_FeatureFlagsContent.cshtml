@@ -25,9 +25,34 @@
     }
 
     <div class="panel flag-filter" role="search" aria-label="Filtrar demandas de Feature Flags">
-        <label for="flag-assignee">Responsável</label>
-        <input id="flag-assignee" data-snapshot-preserve type="search" name="responsavel" autocomplete="off" placeholder="Digite o nome ou Não atribuído…" aria-describedby="flag-assignee-hint" />
-        <p id="flag-assignee-hint">Filtra as duas listas. Os indicadores e o gráfico de dívida continuam gerais.</p>
+        <div class="flag-assignee-filter">
+            <label for="flag-assignee">Responsável</label>
+            <input id="flag-assignee" data-snapshot-preserve type="search" name="responsavel" autocomplete="off" placeholder="Digite o nome ou Não atribuído…" aria-describedby="flag-filter-hint" />
+        </div>
+        @if (Model.Boards is { Count: > 0 } boards)
+        {
+            <fieldset class="flag-board-filter" id="flag-board-filter" aria-describedby="flag-filter-hint">
+                <legend>Boards</legend>
+                <input id="flag-board-search" data-snapshot-preserve type="search" autocomplete="off" aria-label="Buscar board" placeholder="Digite para buscar um board…" />
+                <div class="flag-board-actions">
+                    <button type="button" id="flag-board-all" aria-pressed="true">Todos</button>
+                    <button type="button" id="flag-board-results" hidden></button>
+                    <span id="flag-board-count" aria-live="polite"></span>
+                </div>
+                <div class="flag-board-options">
+                    @foreach (var board in boards)
+                    {
+                        <label class="flag-board-option"><input type="checkbox" name="board" value="@board.Id" /><span>@board.Name</span></label>
+                    }
+                </div>
+                <p id="flag-board-empty" hidden>Nenhum board encontrado.</p>
+            </fieldset>
+        }
+        else if (!Model.Loading)
+        {
+            <p>@(Model.Boards is null ? "Não foi possível carregar os boards do Azure DevOps." : "Nenhum board disponível para a configuração atual.")</p>
+        }
+        <p id="flag-filter-hint">Os filtros se aplicam às duas listas. Os indicadores e o gráfico de dívida não mudam com a seleção.</p>
     </div>
 
     @if (Model.Loading)
@@ -50,7 +75,7 @@
             }
             else
             {
-                <p class="table-empty" data-flag-no-match hidden>Nenhuma candidata corresponde ao responsável pesquisado.</p>
+                <p class="table-empty" data-flag-no-match hidden>Nenhuma candidata corresponde aos filtros.</p>
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Item pai</th>
@@ -58,7 +83,7 @@
                         <tbody>
                         @foreach (var candidate in Model.Candidates)
                         {
-                            <tr>
+                            <tr data-flag-boards="@Model.BoardIds(candidate.Demand)">
                                 <th scope="row">
                                     @if (candidate.Demand.Url is { } demandUrl)
                                     {
@@ -104,14 +129,14 @@
             }
             else
             {
-                <p class="table-empty" data-flag-no-match hidden>Nenhuma demanda corresponde ao responsável pesquisado.</p>
+                <p class="table-empty" data-flag-no-match hidden>Nenhuma demanda corresponde aos filtros.</p>
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="unparented-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Idade da flag</th></tr></thead>
                         <tbody>
                         @foreach (var demand in Model.OpenWithoutParent)
                         {
-                            <tr>
+                            <tr data-flag-boards="@Model.BoardIds(demand)">
                                 <th scope="row">
                                     @if (demand.Url is { } demandUrl)
                                     {

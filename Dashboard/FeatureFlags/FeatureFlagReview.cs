@@ -7,15 +7,26 @@ public sealed class FeatureFlagsOptions
     public string WorkItemType { get; set; } = "Demand";
     public string[] ClosedStates { get; set; } = [];
     public int DaysThreshold { get; set; } = 15;
+    public string[] Teams { get; set; } = [];
 }
 
 public sealed record FlagWorkItem(int Id, string Type, string Title, string State, int? ParentId,
     DateTimeOffset? ClosedDate, DateTimeOffset? StateChangeDate, string? Url, string? AssignedTo = null,
-    bool HasParentLink = false, string? Tags = null, DateTimeOffset? CreatedAt = null);
+    bool HasParentLink = false, string? Tags = null, DateTimeOffset? CreatedAt = null, string? AreaPath = null);
 
 public sealed record FlagCandidate(FlagWorkItem Demand, FlagWorkItem Parent, DateTimeOffset ParentClosedAt, int DaysSinceClosed);
 
-public sealed record FlagReviewItems(IReadOnlyList<FlagWorkItem> Demands, IReadOnlyList<FlagWorkItem> Parents);
+public sealed record FlagReviewItems(IReadOnlyList<FlagWorkItem> Demands, IReadOnlyList<FlagWorkItem> Parents,
+    IReadOnlyList<FlagBoard>? Boards = null);
+
+public sealed record FlagBoard(string Id, string Name, IReadOnlyList<FlagBoardArea> AreaPaths)
+{
+    public bool Matches(string? areaPath) => areaPath is not null && AreaPaths.Any(area =>
+        string.Equals(area.Path, areaPath, StringComparison.OrdinalIgnoreCase)
+        || (area.IncludeChildren && areaPath.StartsWith(area.Path + "\\", StringComparison.OrdinalIgnoreCase)));
+}
+
+public sealed record FlagBoardArea(string Path, bool IncludeChildren);
 
 public interface IFeatureFlagSource
 {

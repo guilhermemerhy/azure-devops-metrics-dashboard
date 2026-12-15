@@ -90,11 +90,18 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                     var layer = MetricLayers.ForDeploy(release);
                     var pipeline = index * 2 + (int)layer + 1;
                     if ((ordinal + index) % 5 == 0)
-                        deployments.Add(new(repo, day.AddHours(11), Succeeded: false, PipelineId: pipeline, EnvironmentId: 1, Details: release, Layer: layer));
+                        deployments.Add(new(repo, day.AddHours(11), Succeeded: false, PipelineId: pipeline, EnvironmentId: 1,
+                            Details: release, Layer: layer, PostDeploymentRejected: true));
                     deployments.Add(new(repo, day.AddHours(15), PipelineId: pipeline, EnvironmentId: 1, Details: release, Layer: layer));
                 }
             }
         }
-        return Task.FromResult(new SourceData(Repositories, prs, pushes, builds, deployments));
+        PendingProduction[] pending =
+        [
+            new("commerce", "main", 7, now.AddDays(-5), now.AddDays(-8), null),
+            new("portal", "master", 3, now.AddDays(-2), now.AddDays(-4), null),
+            new("infra-platform", "main", 4, now.AddDays(-12), null, null)
+        ];
+        return Task.FromResult(new SourceData(Repositories, prs, pushes, builds, deployments, PendingProduction: pending));
     }
 }

@@ -94,6 +94,7 @@
             <a href="#visao-geral">Visão geral</a>
             <a href="#dora">DORA</a>
             <a href="#tendencias">Tendências</a>
+            <a href="#pendencias-prd">Aguardando produção</a>
             @if (Model.Delivery is null)
             {
                 <a href="#entregas">Entregas e fluxo de PR</a>
@@ -210,6 +211,8 @@
                 }
             </article>
         </section>
+
+        <partial name="_PendingProduction" model="Model" />
 
         @if (Model.Delivery is not { } delivery)
         {

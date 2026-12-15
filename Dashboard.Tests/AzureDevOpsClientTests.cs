@@ -112,6 +112,7 @@ public sealed class AzureDevOpsClientTests
         Assert.Equal("api", Assert.Single(data.Deployments, deploy => deploy.Succeeded).RepositoryId);
         var failure = Assert.Single(data.Deployments, deploy => !deploy.Succeeded);
         Assert.Equal("api", failure.RepositoryId);
+        Assert.True(failure.PostDeploymentRejected);
         Assert.Equal(9, failure.PipelineId);
         Assert.Equal(2, MetricsCalculator.Calculate(data, query).Totals.RecoveryHours);
         Assert.Equal(50, MetricsCalculator.Calculate(data, query).Totals.ChangeFailureRate);
@@ -199,6 +200,14 @@ public sealed class AzureDevOpsClientTests
         var candidate = Assert.Single(result);
         Assert.Equal(5, candidate.Demand.Id);
         Assert.Equal("Ana Ribeiro", candidate.Demand.AssignedTo);
+        var board = Assert.Single(items.Boards!);
+        Assert.Equal("Comércio", board.Name);
+        Assert.True(board.Matches(candidate.Demand.AreaPath));
+        Assert.True(board.Matches(@"Meu Projeto\COMÉRCIO"));
+        Assert.False(board.Matches(@"Meu Projeto\Comércio B2B"));
+        Assert.False(board.Matches(@"Meu Projeto\Outro\Filho"));
+        Assert.True(board.Matches(@"Meu Projeto\Outro"));
+        Assert.False(board.Matches(null));
         Assert.Equal(52, candidate.Parent.Id);
         Assert.Equal("https://dev.azure.com/org/Projeto%20Pai/_workitems/edit/52", candidate.Parent.Url);
         Assert.Equal(21, candidate.DaysSinceClosed);
@@ -216,7 +225,7 @@ public sealed class AzureDevOpsClientTests
     [InlineData("succeeded", """[{"status":"approved","isAutomated":false,"modifiedOn":"2025-03-04T15:00:00Z"},{"status":"approved","isAutomated":false,"modifiedOn":"2025-03-04T12:00:00Z"}]""", true, 15)]
     [InlineData("succeeded", """[{"status":"rejected","isAutomated":true,"modifiedOn":"2025-03-04T14:00:00Z"},{"status":"pending","isAutomated":true},{"status":"approved","isAutomated":true,"modifiedOn":"2025-03-04T16:00:00Z"}]""", true, 10)]
     [InlineData("inProgress", """[{"status":"rejected","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"}]""", false, 14)]
-    [InlineData("partiallySucceeded", """[{"status":"rejected","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"}]""", null, null)]
+    [InlineData("partiallySucceeded", """[{"status":"rejected","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"}]""", false, 14)]
     [InlineData("partiallySucceeded", """[{"status":"approved","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"}]""", null, null)]
     public async Task AppliesManualPostDeployApprovalsToClassicAttempts(string status, string approvals, bool? succeeded, int? finishHour)
     {
@@ -246,8 +255,33 @@ public sealed class AzureDevOpsClientTests
         Assert.Equal(new DateTimeOffset(2025, 3, 4, finishHour!.Value, 0, 0, TimeSpan.Zero), deployment.Finished);
     }
 
+    [Fact]
+    public async Task ComparesMainToProductionOutsideTheMetricsWindowAndFallsBackToMaster()
+    {
+        using var handler = new AzureFixture(pendingProduction: true);
+        using var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
+        }));
+        var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string> { "api" });
+        var data = await source.CollectAsync(query, _ => { }, CancellationToken.None);
+
+        var api = Assert.Single(data.PendingProduction!, row => row.RepositoryId == "api");
+        Assert.Equal("main", api.Branch);
+        Assert.Equal(2, api.CommitCount);
+        Assert.Equal(new DateTimeOffset(2025, 2, 4, 10, 0, 0, TimeSpan.Zero), api.LastDeployAt);
+        Assert.Equal(new DateTimeOffset(2025, 2, 5, 10, 0, 0, TimeSpan.Zero), api.FirstPendingAt);
+        Assert.EndsWith("/commit/older", api.CommitUrl);
+        var web = Assert.Single(data.PendingProduction!, row => row.RepositoryId == "web");
+        Assert.Equal("master", web.Branch);
+        Assert.Null(web.LastDeployAt);
+        Assert.Equal(1, web.CommitCount);
+    }
+
     private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null,
-        bool monorepoBuild = false, bool? frontendFolder = null) : HttpMessageHandler
+        bool monorepoBuild = false, bool? frontendFolder = null, bool pendingProduction = false) : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -261,10 +295,21 @@ public sealed class AzureDevOpsClientTests
             var nextPage = false;
             var path = uri.AbsolutePath.Split("/_apis/")[1];
             Assert.Equal(path.StartsWith("release/") ? "vsrm.dev.azure.com" : "dev.azure.com", uri.Host);
-            Assert.StartsWith(path == "wit/workitemsbatch" ? "/org/_apis/" : "/org/Meu%20Projeto/_apis/", uri.AbsolutePath);
+            Assert.StartsWith(path switch
+            {
+                "wit/workitemsbatch" or "projects/Meu%20Projeto/teams" => "/org/_apis/",
+                "work/teamsettings/teamfieldvalues" => "/org/Meu%20Projeto/team-1/_apis/",
+                _ => "/org/Meu%20Projeto/_apis/"
+            }, uri.AbsolutePath);
             string rows;
             switch (path)
             {
+                case "projects/Meu%20Projeto/teams":
+                    Assert.Equal("0", query["$skip"]);
+                    rows = """{"id":"team-1","name":"Comércio"}""";
+                    break;
+                case "work/teamsettings/teamfieldvalues":
+                    return Json("""{"values":[{"value":"Meu Projeto\\Comércio","includeChildren":true},{"value":"Meu Projeto\\Outro","includeChildren":false}]}""");
                 case "wit/wiql":
                     Assert.Equal(HttpMethod.Post, request.Method);
                     var wiql = await request.Content!.ReadAsStringAsync(cancellationToken);
@@ -280,7 +325,7 @@ public sealed class AzureDevOpsClientTests
                         {
                             5 => Json("""
                                 {"value":[
-                                  {"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.Tags":"featureFlags","System.State":"Active","System.TeamProject":"Meu Projeto","System.AssignedTo":{"displayName":"Ana Ribeiro"}},"relations":[{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
+                                  {"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.Tags":"featureFlags","System.State":"Active","System.TeamProject":"Meu Projeto","System.AreaPath":"Meu Projeto\\Comércio\\Checkout","System.AssignedTo":{"displayName":"Ana Ribeiro"}},"relations":[{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
                                   {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Feature Flags B","System.State":"New","System.Parent":null,"System.AssignedTo":null},"relations":[null,{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
                                   {"id":7,"fields":null},{"id":8},null
                                 ]}
@@ -296,6 +341,28 @@ public sealed class AzureDevOpsClientTests
                     Assert.Equal("merged", query["baseVersion"]);
                     Assert.Equal("descendant", query["targetVersion"]);
                     return Json("""{"commonCommit":"merged"}""");
+                case "git/repositories/api/refs":
+                    Assert.Equal("heads/ma", query["filter"]);
+                    rows = """{"name":"refs/heads/main","objectId":"head"}""";
+                    break;
+                case "git/repositories/web/refs":
+                    rows = """{"name":"refs/heads/master","objectId":"web-head"}""";
+                    break;
+                case "git/repositories/api/commits":
+                    Assert.Equal("head", query["searchCriteria.itemVersion.version"]);
+                    Assert.Equal("descendant", query["searchCriteria.compareVersion.version"]);
+                    rows = query["searchCriteria.$skip"] switch
+                    {
+                        var skip when skip == "0" => """{"commitId":"newer","committer":{"date":"2025-02-06T10:00:00Z"}}""",
+                        var skip when skip == "1" => """{"commitId":"older","committer":{"date":"2025-02-05T10:00:00Z"}}""",
+                        _ => ""
+                    };
+                    break;
+                case "git/repositories/web/commits":
+                    Assert.Equal("web-head", query["searchCriteria.itemVersion.version"]);
+                    Assert.False(query.ContainsKey("searchCriteria.compareVersion.version"));
+                    rows = query["searchCriteria.$skip"] == "0" ? """{"commitId":"web-head","committer":{"date":"2025-02-07T10:00:00Z"}}""" : "";
+                    break;
                 case "git/repositories/api/pullRequests/7/threads":
                     return Json("""
                         {"value":[
@@ -369,6 +436,11 @@ public sealed class AzureDevOpsClientTests
                 case "release/deployments":
                     Assert.Equal("100", query["$top"]);
                     Assert.Equal("false", query["latestAttemptsOnly"]);
+                    if (pendingProduction && !query.ContainsKey("minModifiedTime"))
+                    {
+                        rows = """{"id":8,"completedOn":"2025-02-04T10:00:00Z","deploymentStatus":"succeeded","release":{"id":22},"releaseEnvironment":{"name":"PRD"}}""";
+                        break;
+                    }
                     Assert.StartsWith("2025-03-01", query["minModifiedTime"].ToString());
                     if (classicAttempts is not null)
                     {
@@ -377,7 +449,7 @@ public sealed class AzureDevOpsClientTests
                     }
                     nextPage = !query.ContainsKey("continuationToken");
                     rows = nextPage
-                        ? """{"id":1,"lastModifiedOn":"2025-03-04T08:00:00Z","deploymentStatus":"failed","release":{"id":21},"releaseDefinition":{"id":9},"releaseEnvironment":{"name":"PRD"},"definitionEnvironmentId":43}"""
+                        ? """{"id":1,"lastModifiedOn":"2025-03-04T08:00:00Z","deploymentStatus":"failed","release":{"id":21},"releaseDefinition":{"id":9},"releaseEnvironment":{"name":"PRD"},"definitionEnvironmentId":43,"postDeployApprovals":[{"status":"rejected","isAutomated":false,"modifiedOn":"2025-03-04T08:00:00Z"}]}"""
                         : """
                             {"id":2,"completedOn":"2025-03-04T10:00:00Z","lastModifiedOn":"2025-03-04T11:00:00Z","deploymentStatus":"succeeded","release":{"id":22,"name":"Release-22"},"releaseDefinition":{"id":9,"name":"Pipeline API"},"releaseEnvironment":{"name":"Prd"},"definitionEnvironmentId":43},
                             {"id":3,"completedOn":"2025-03-04T10:00:00Z","deploymentStatus":"succeeded","release":{"id":99},"releaseEnvironment":{"name":"QA"}},
@@ -390,7 +462,8 @@ public sealed class AzureDevOpsClientTests
                     break;
                 case "release/releases":
                     Assert.Equal("artifacts", query["$expand"]);
-                    Assert.Equal(includeInactive ? "21,22,23" : "21,22", query["releaseIdFilter"]);
+                    if (!pendingProduction || query["releaseIdFilter"] != "22")
+                        Assert.Equal(includeInactive ? "21,22,23" : "21,22", query["releaseIdFilter"]);
                     rows = """
                         {"id":21,"artifacts":[{"type":"Build","isPrimary":true,"definitionReference":{"version":{"id":"41"}}}]},
                         {"id":22,"artifacts":[{"type":"Git"},{"type":"Build","isPrimary":true,"definitionReference":{"version":{"id":"42"}}}]}

@@ -26,7 +26,8 @@ public sealed record CompletedPullRequestDetails(int Id, string? Title, string? 
 public sealed record Push(string RepositoryId, DateTimeOffset At);
 public sealed record BuildRun(string RepositoryId, DateTimeOffset Started, DateTimeOffset Finished, MetricLayer? Layer = null);
 public sealed record Deployment(string? RepositoryId, DateTimeOffset Finished, string? SourceBranch = null, string? SourceCommit = null,
-    bool Succeeded = true, int? PipelineId = null, int? EnvironmentId = null, DeploymentDetails? Details = null, MetricLayer? Layer = null);
+    bool Succeeded = true, int? PipelineId = null, int? EnvironmentId = null, DeploymentDetails? Details = null, MetricLayer? Layer = null,
+    bool PostDeploymentRejected = false);
 public sealed record DeploymentDetails(string? Release, string? Definition, string? Environment, string? Url);
 
 public sealed record SourceData(
@@ -35,7 +36,11 @@ public sealed record SourceData(
     IReadOnlyList<Push> Pushes,
     IReadOnlyList<BuildRun> Builds,
     IReadOnlyList<Deployment> Deployments,
-    bool ProductionEnvironmentFound = true);
+    bool ProductionEnvironmentFound = true,
+    IReadOnlyList<PendingProduction>? PendingProduction = null);
+
+public sealed record PendingProduction(string RepositoryId, string Branch, int? CommitCount,
+    DateTimeOffset? FirstPendingAt, DateTimeOffset? LastDeployAt, string? CommitUrl);
 
 public interface IMetricsSource
 {
@@ -49,7 +54,6 @@ public sealed class AzureDevOpsOptions
     public string Organization { get; set; } = "";
     public string Project { get; set; } = "";
     public string[] ProductionEnvironments { get; set; } = [];
-    public string[] RemediationBranchPrefixes { get; set; } = [];
     public int CacheMinutes { get; set; } = 5;
     public int MaxConcurrency { get; set; } = 8;
     public int RefreshMinutes { get; set; } = 5;
