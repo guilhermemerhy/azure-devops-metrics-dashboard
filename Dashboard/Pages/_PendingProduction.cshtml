@@ -16,7 +16,7 @@
     @if (Model.PendingProduction is not null)
     {
         <article class="panel card pending-production-card">
-            <h3>Dias sem publicar em PRD</h3>
+            <h3>Dias sem publicar em PRD <partial name="_MetricHelp" model='"waiting"' /></h3>
             <strong>@(longestWait is { } days ? IndexModel.Count(days) : "—")</strong>
             <p>Maior espera desde o primeiro commit sem deploy posterior</p>
             <p>@IndexModel.Count(pending.Sum(row => row.CommitCount ?? 0)) commits em @IndexModel.Count(pending.Length) @(pending.Length == 1 ? "repositório" : "repositórios")</p>
@@ -25,7 +25,7 @@
     <article class="panel repository-panel">
         <div class="section-heading">
             <div>
-                <h3>Commits pendentes</h3>
+                <h3>Commits pendentes <partial name="_MetricHelp" model='"pending"' /></h3>
                 <p>Compara a branch com o commit do último deploy clássico bem-sucedido em PRD.</p>
             </div>
         </div>
@@ -47,9 +47,9 @@
             {
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="pending-production-title">
                     <table class="flag-table">
-                        <thead><tr><th scope="col">Repositório</th><th scope="col">Branch</th><th scope="col">Commits pendentes</th>
-                            <th scope="col">Dias sem publicar em PRD</th><th scope="col">Primeiro commit sem deploy posterior (UTC)</th>
-                            <th scope="col">Último deploy em PRD (UTC)</th></tr></thead>
+                        <thead><tr><th scope="col">Repositório</th><th scope="col">Branch</th><th scope="col">Commits pendentes <partial name="_MetricHelp" model='"pending"' /></th>
+                            <th scope="col">Dias sem publicar em PRD <partial name="_MetricHelp" model='"waiting"' /></th><th scope="col">Primeiro commit sem deploy posterior (UTC) <partial name="_MetricHelp" model='"pendingCommit"' /></th>
+                            <th scope="col">Último deploy em PRD (UTC) <partial name="_MetricHelp" model='"lastDeploy"' /></th></tr></thead>
                         <tbody>
                         @foreach (var row in pending.OrderBy(row => names.GetValueOrDefault(row.RepositoryId, row.RepositoryId)))
                         {

@@ -2,7 +2,7 @@
 <section class="pr-goals" aria-labelledby="goals-title">
     <div class="section-heading">
         <div>
-            <h3 id="goals-title">Metas de PR</h3>
+            <h3 id="goals-title">Metas de PR <partial name="_MetricHelp" model='"goals"' /></h3>
         </div>
     </div>
     <div class="goals-legend" aria-label="Legenda">
@@ -17,7 +17,7 @@
         @foreach (var goal in Model.Goals)
         {
             <article class="panel goal-card">
-                <h4>@goal.Title</h4>
+                <h4>@goal.Title <partial name="_MetricHelp" model="goal.Key" /></h4>
                 <p>Meta: @goal.Target</p>
                 <div class="goal-score"><strong>@(goal.PercentMet is { } percent ? $"{percent:N0}%" : "—")</strong><span>atingiram a meta</span></div>
                 @if (goal.Key == "pickup")

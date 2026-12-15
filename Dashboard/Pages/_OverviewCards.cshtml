@@ -3,20 +3,20 @@
     var totals = Model.Totals;
     var cards = new[]
     {
-        ("pr", "PRs abertos", IndexModel.Count(totals.Opened), "Criados no período, sem abandonados"),
-        ("check", "PRs completados", IndexModel.Count(totals.Completed), "Concluídos no período"),
-        ("clock", "Tempo médio em aberto", IndexModel.Duration(totals.AverageOpenHours, "h"), "PRs completados no período"),
-        ("lines", "Linhas alteradas por PR", IndexModel.Duration(totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
-        ("build", "Duração média de build", IndexModel.Duration(totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
-        ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(totals.Deployments) : "—", "Deploys clássicos bem-sucedidos")
+        ("opened", "pr", "PRs abertos", IndexModel.Count(totals.Opened), "Criados no período, sem abandonados"),
+        ("completed", "check", "PRs completados", IndexModel.Count(totals.Completed), "Concluídos no período"),
+        ("openTime", "clock", "Tempo médio em aberto", IndexModel.Duration(totals.AverageOpenHours, "h"), "PRs completados no período"),
+        ("lines", "lines", "Linhas alteradas por PR", IndexModel.Duration(totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
+        ("build", "build", "Duração média de build", IndexModel.Duration(totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
+        ("deploy", "deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(totals.Deployments) : "—", "Deploys clássicos bem-sucedidos")
     };
 }
 <div class="cards">
-    @foreach (var (icon, label, value, detail) in cards)
+    @foreach (var (help, icon, label, value, detail) in cards)
     {
         <article class="panel card">
             <span class="card-icon @icon"><svg class="icon"><use href="#icon-@icon"/></svg></span>
-            <h4>@label</h4>
+            <h4>@label <partial name="_MetricHelp" model="help" /></h4>
             <strong>@value</strong>
             <p>@detail</p>
         </article>

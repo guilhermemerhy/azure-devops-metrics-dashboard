@@ -1,0 +1,6 @@
+@model string
+@{
+    var help = MetricHelp.Get(Model);
+    var id = $"metric-help-{Guid.NewGuid():N}";
+}
+<button type="button" class="metric-help" aria-label="Como é calculado: @help.Label" aria-describedby="@id">i</button><span id="@id" class="metric-tooltip" role="tooltip" popover="manual">@help.Description</span>

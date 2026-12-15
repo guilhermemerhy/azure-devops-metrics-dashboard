@@ -12,7 +12,7 @@
     <section class="panel flags-rule" aria-labelledby="rule-title">
         <span class="filter-icon rule-mark" aria-hidden="true">✓</span>
         <div>
-            <h2 id="rule-title">Critério de inclusão</h2>
+            <h2 id="rule-title">Critério de inclusão <partial name="_MetricHelp" model='"flagCriteria"' /></h2>
             <p>Na fila de remoção, o item pai da demanda do tipo <strong>@Model.Rules.WorkItemType</strong> deve estar em
                 <strong>@string.Join(", ", Model.Rules.ClosedStates.Where(s => !string.IsNullOrWhiteSpace(s)))</strong>
                 há mais de <strong>@Model.Rules.DaysThreshold dias</strong>. A lista é para revisão: nenhuma flag é removida automaticamente.</p>
@@ -66,7 +66,7 @@
     {
         <section class="panel repository-panel flag-panel" id="remocao" aria-labelledby="flag-queue-title">
             <div class="section-heading">
-                <div><h2 id="flag-queue-title">Lista de remoção de feature flags</h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
+                <div><h2 id="flag-queue-title">Lista de remoção de feature flags <partial name="_MetricHelp" model='"flagQueue"' /></h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
                 <span class="meta" data-flag-count data-flag-noun="candidata" aria-live="polite">@IndexModel.Count(Model.Candidates.Count) @(Model.Candidates.Count == 1 ? "candidata" : "candidatas")</span>
             </div>
             @if (Model.Candidates.Count == 0)
@@ -79,7 +79,7 @@
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Item pai</th>
-                            <th scope="col">Idade da flag</th><th scope="col">Fechamento do pai (UTC)</th></tr></thead>
+                            <th scope="col">Idade da flag <partial name="_MetricHelp" model='"flagAge"' /></th><th scope="col">Fechamento do pai (UTC)</th></tr></thead>
                         <tbody>
                         @foreach (var candidate in Model.Candidates)
                         {
@@ -120,7 +120,7 @@
         </section>
         <section class="panel repository-panel flag-panel" id="sem-pai" aria-labelledby="unparented-title">
             <div class="section-heading">
-                <div><h2 id="unparented-title">Demands abertas sem parent</h2><p>Demandas abertas que não têm vínculo com um item pai.</p></div>
+                <div><h2 id="unparented-title">Demands abertas sem parent <partial name="_MetricHelp" model='"unparentedFlags"' /></h2><p>Demandas abertas que não têm vínculo com um item pai.</p></div>
                 <span class="meta" data-flag-count data-flag-noun="demanda" aria-live="polite">@IndexModel.Count(Model.OpenWithoutParent.Count) @(Model.OpenWithoutParent.Count == 1 ? "demanda" : "demandas")</span>
             </div>
             @if (Model.OpenWithoutParent.Count == 0)
@@ -132,7 +132,7 @@
                 <p class="table-empty" data-flag-no-match hidden>Nenhuma demanda corresponde aos filtros.</p>
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="unparented-title">
                     <table class="flag-table">
-                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Idade da flag</th></tr></thead>
+                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Idade da flag <partial name="_MetricHelp" model='"flagAge"' /></th></tr></thead>
                         <tbody>
                         @foreach (var demand in Model.OpenWithoutParent)
                         {

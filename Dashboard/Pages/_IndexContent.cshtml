@@ -75,7 +75,7 @@
                 </details>
             </div>
             <fieldset class="layer-filter">
-                <legend>Camada</legend>
+                <legend>Camada <partial name="_MetricHelp" model='"layer"' /></legend>
                 <div class="layer-segments">
                     <label><input type="radio" name="Camada" value="" checked="@Model.Comparing" /><span>Todas</span></label>
                     @foreach (var layer in Enum.GetValues<MetricLayer>())
@@ -172,7 +172,7 @@
         <section class="charts analysis-section" id="tendencias" aria-label="Gráficos">
             <article class="panel chart-panel">
                 <div class="chart-heading">
-                    <div><h2>Tendência no período</h2><p>Evolução das métricas ao longo do tempo.</p></div>
+                    <div><h2>Tendência no período <partial name="_MetricHelp" model='"trend"' /></h2><p>Evolução das métricas ao longo do tempo.</p></div>
                     <select id="trend-metric" aria-label="Métrica da tendência">
                         <optgroup label="Fluxo de PR">
                         <option value="opened">PRs abertos</option>
@@ -199,7 +199,7 @@
             </article>
             <article class="panel chart-panel">
                 <div class="chart-heading">
-                    <div><h2>Repositórios mais alterados</h2><p>Ranking por quantidade de pushes no período.</p></div>
+                    <div><h2>Repositórios mais alterados <partial name="_MetricHelp" model='"ranking"' /></h2><p>Ranking por quantidade de pushes no período.</p></div>
                 </div>
                 @if (ranking.Length == 0)
                 {
@@ -237,7 +237,7 @@
             </div>
             <partial name="_PullRequestGoals" model="(Model.Goals, metrics.Totals.AveragePickupHours)" />
             <article class="panel chart-panel">
-                <div class="chart-heading"><div><h2>Aprovadores de pull requests</h2><p>PRs completados por pessoa com voto de aprovação registrado.</p></div></div>
+                <div class="chart-heading"><div><h2>Aprovadores de pull requests <partial name="_MetricHelp" model='"approvers"' /></h2><p>PRs completados por pessoa com voto de aprovação registrado.</p></div></div>
                 @if (Model.Delivery?.Approvers.Count > 0)
                 {
                     <div class="approver-scroll" tabindex="0" role="region" aria-label="Ranking de aprovadores">
@@ -266,10 +266,10 @@
                 <div class="table-scroll" tabindex="0" role="region" aria-label="Tabela de métricas por repositório">
                     <table class="repository-comparison">
                         <thead><tr>
-                            <th scope="col">Repositório</th><th scope="col">PRs abertos</th><th scope="col">PRs completados</th>
-                            <th scope="col">Tempo em aberto</th><th scope="col">Média de linhas por PR</th><th scope="col">Duração de build</th><th scope="col">Pushes</th><th scope="col">Deploys em PRD</th>
-                            <th scope="col">Lead time DORA (mediana)</th><th scope="col">Deploys/dia</th>
-                            <th scope="col">Taxa de falha</th><th scope="col">MTTR</th><th scope="col">PR Pickup Time</th>
+                            <th scope="col">Repositório</th><th scope="col">PRs abertos <partial name="_MetricHelp" model='"opened"' /></th><th scope="col">PRs completados <partial name="_MetricHelp" model='"completed"' /></th>
+                            <th scope="col">Tempo em aberto <partial name="_MetricHelp" model='"openTime"' /></th><th scope="col">Média de linhas por PR <partial name="_MetricHelp" model='"lines"' /></th><th scope="col">Duração de build <partial name="_MetricHelp" model='"build"' /></th><th scope="col">Pushes <partial name="_MetricHelp" model='"pushes"' /></th><th scope="col">Deploys em PRD <partial name="_MetricHelp" model='"deploy"' /></th>
+                            <th scope="col">Lead time DORA (mediana) <partial name="_MetricHelp" model='"lead"' /></th><th scope="col">Deploys/dia <partial name="_MetricHelp" model='"frequency"' /></th>
+                            <th scope="col">Taxa de falha <partial name="_MetricHelp" model='"cfr"' /></th><th scope="col">MTTR <partial name="_MetricHelp" model='"mttr"' /></th><th scope="col">PR Pickup Time <partial name="_MetricHelp" model='"pickup"' /></th>
                         </tr></thead>
                         @foreach (var repository in repositoryRows)
                         {

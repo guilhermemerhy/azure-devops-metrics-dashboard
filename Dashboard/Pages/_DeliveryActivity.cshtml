@@ -7,14 +7,14 @@
 }
 <section class="analysis-section delivery-section" id="entregas" aria-labelledby="delivery-title">
     <div class="section-heading">
-        <div><h2 id="delivery-title">Deploys em produção e PRs completados</h2><p>Compare as entregas em PRD com os PRs completados no mesmo período.</p></div>
+        <div><h2 id="delivery-title">Deploys em produção e PRs completados <partial name="_MetricHelp" model='"delivery"' /></h2><p>Compare as entregas em PRD com os PRs completados no mesmo período.</p></div>
     </div>
     <article class="panel chart-panel">
         <div class="chart-canvas" id="delivery-region"><canvas id="delivery-chart" role="img" aria-label="Deploys bem-sucedidos em produção e PRs completados por período"></canvas></div>
     </article>
     <div class="delivery-tables">
         <article class="panel repository-panel">
-            <div class="section-heading"><div><h2 id="deployment-list-title">Deploys recentes em produção</h2><p>Até @DeliveryActivity.DetailLimit tentativas mais recentes, incluindo falhas. Horários em UTC.</p></div></div>
+            <div class="section-heading"><div><h2 id="deployment-list-title">Deploys recentes em produção <partial name="_MetricHelp" model='"deployList"' /></h2><p>Até @DeliveryActivity.DetailLimit tentativas mais recentes, incluindo falhas. Horários em UTC.</p></div></div>
             @if (delivery.Deployments.Count == 0)
             {
                 <p class="table-empty">Nenhuma tentativa concluída para os filtros selecionados.</p>
@@ -46,7 +46,7 @@
             }
         </article>
         <article class="panel repository-panel">
-            <div class="section-heading"><div><h2 id="completed-list-title">PRs completados recentes</h2><p>Até @DeliveryActivity.DetailLimit PRs mais recentes. Horários em UTC.</p></div></div>
+            <div class="section-heading"><div><h2 id="completed-list-title">PRs completados recentes <partial name="_MetricHelp" model='"completed"' /></h2><p>Até @DeliveryActivity.DetailLimit PRs mais recentes. Horários em UTC.</p></div></div>
             @if (delivery.Completed.Count == 0)
             {
                 <p class="table-empty">Nenhum PR completado para os filtros selecionados.</p>

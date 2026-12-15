@@ -3,24 +3,24 @@
     var totals = Model.Totals;
     var cards = new[]
     {
-        ("Frequência de deploy", IndexModel.DeployFrequency(totals.DeploymentsPerDay),
+        ("frequency", "Frequência de deploy", IndexModel.DeployFrequency(totals.DeploymentsPerDay),
             $"{IndexModel.Count(totals.Deployments)} deploys com sucesso", DoraDeployments.FrequencyLevel(totals.DeploymentsPerDay)),
-        ("Lead time de mudanças", IndexModel.Duration(totals.MedianLeadTimeHours, "h"),
+        ("lead", "Lead time de mudanças", IndexModel.Duration(totals.MedianLeadTimeHours, "h"),
             $"Mediana · média: {IndexModel.Duration(totals.AverageLeadTimeHours, "h")} · {IndexModel.Count(totals.DeployedPullRequests)} PRs",
             DoraDeployments.LeadTimeLevel(totals.MedianLeadTimeHours)),
-        ("Taxa de falha de mudanças", IndexModel.Duration(totals.ChangeFailureRate, "%"),
+        ("cfr", "Taxa de falha de mudanças", IndexModel.Duration(totals.ChangeFailureRate, "%"),
             "Somente rejeições manuais pós-deploy", DoraDeployments.FailureLevel(totals.ChangeFailureRate)),
-        ("Tempo de recuperação (MTTR)", IndexModel.Duration(totals.RecoveryHours, "h"),
+        ("mttr", "Tempo de recuperação (MTTR)", IndexModel.Duration(totals.RecoveryHours, "h"),
             $"Média · {IndexModel.Count(totals.RecoverySamples)} rejeições com recuperação observada",
             DoraDeployments.RecoveryLevel(totals.RecoveryHours))
     };
 }
     <div class="dora-grid">
-        @foreach (var (label, value, detail, level) in cards)
+        @foreach (var (help, label, value, detail, level) in cards)
         {
             <article class="panel card">
                 <span class="meta dora-level" data-level="@level">@level</span>
-                <h4>@label</h4>
+                <h4>@label <partial name="_MetricHelp" model="help" /></h4>
                 <strong>@value</strong>
                 <p>@detail</p>
             </article>

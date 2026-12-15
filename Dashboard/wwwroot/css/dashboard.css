@@ -109,6 +109,12 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .card-icon.build { background: #f0eafe; color: #723db7; }
 .card-icon.deploy { background: #e6f6fc; color: #086684; }
 .card h3, .card h4 { font-size: 13px; font-weight: 680; }
+.card h3:has(> .metric-help), .card h4:has(> .metric-help), .goal-card h4:has(> .metric-help) { display: flex; align-items: center; gap: 3px; }
+.card .metric-help, .goal-card .metric-help { flex: none; margin-inline-start: 0; }
+.metric-help, .filter-form .metric-help { display: inline-grid; place-items: center; vertical-align: middle; width: 24px; height: 24px; min-height: 0; padding: 0; margin-inline-start: 3px; border: 0; border-radius: 50%; color: #254589; background: #e9f0ff; font-size: 13px; font-weight: 750; cursor: help; }
+.metric-help:hover, .filter-form .metric-help:hover { color: #193665; background: #dce8ff; }
+.metric-help:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.metric-tooltip { position: fixed; inset: auto; box-sizing: border-box; margin: 0; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid #304469; border-radius: 8px; background: #192a48; color: #fff; box-shadow: 0 5px 16px #13213c38; font: 500 13px/1.5 system-ui, sans-serif; text-align: start; white-space: normal; }
 .card strong { display: block; font-size: clamp(21px, 2.3vw, 26px); margin: 3px 0; letter-spacing: -.055em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .card p { color: var(--muted); font-size: 12px; line-height: 1.35; }
 .notice { padding: 11px 14px; border-radius: 8px; border: 1px solid #d3dff7; color: #234487; background: #edf3ff; font-size: 13px; margin-top: 13px; }
