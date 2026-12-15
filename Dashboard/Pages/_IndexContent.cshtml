@@ -55,6 +55,7 @@
                     <summary aria-describedby="repo-filter-label"><span id="repo-summary">@repositorySummary</span></summary>
                     <div class="repo-menu">
                         <input type="search" id="repo-search" aria-label="Buscar repositório" placeholder="Digite para buscar…" autocomplete="off" />
+                        <button id="repo-select-results" type="button" hidden></button>
                         <div id="repo-options" role="group" aria-labelledby="repo-filter-label">
                             @foreach (var id in Model.Repositorio.Where(id => Model.Repositories.Count == 0))
                             {
@@ -63,7 +64,7 @@
                             @foreach (var repo in Model.Repositories)
                             {
                                 <label class="repo-option">
-                                    <input type="checkbox" name="Repositorio" value="@repo.Id" checked="@Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)" />
+                                    <input type="checkbox" name="Repositorio" value="@repo.Id" data-frontend="@(repo.HasFrontend ? "true" : "false")" checked="@Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)" />
                                     <span>@repo.Name</span>
                                 </label>
                             }
@@ -79,7 +80,8 @@
                     <label><input type="radio" name="Camada" value="" checked="@Model.Comparing" /><span>Todas</span></label>
                     @foreach (var layer in Enum.GetValues<MetricLayer>())
                     {
-                        <label><input type="radio" name="Camada" value="@layer" checked="@(Model.Camada == layer.ToString())" /><span>@layer</span></label>
+                        var hidden = layer == MetricLayer.Frontend && !Model.FrontendAvailable;
+                        <label hidden="@hidden"><input type="radio" name="Camada" value="@layer" disabled="@hidden" checked="@(Model.Camada == layer.ToString())" /><span>@layer</span></label>
                     }
                 </div>
             </fieldset>
@@ -250,7 +252,7 @@
 
         <section class="panel repository-panel analysis-section" id="repositorios" aria-labelledby="repository-title">
             <div class="section-heading">
-                <div><h2 id="repository-title">Por repositório</h2><p>Frontend e Backend em linhas separadas. Deslize para ver todas as métricas.</p></div>
+                <div><h2 id="repository-title">Por repositório</h2><p>@(Model.Comparing ? "Uma linha por camada disponível. " : "")Deslize para ver todas as métricas.</p></div>
             </div>
             @if (repositoryRows.Length == 0)
             {

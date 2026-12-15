@@ -28,13 +28,16 @@ public static class MetricLayers
     {
         bool InLayer(MetricLayer? assigned) => (assigned ?? MetricLayer.Backend) == layer;
         var knownIds = data.Repositories.Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var repositories = data.Repositories.Where(r => repositoryIds.Contains(r.Id)
+            && (layer == MetricLayer.Backend || r.HasFrontend)).ToArray();
+        var layerIds = repositories.Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return new(
-            data.Repositories.Where(r => repositoryIds.Contains(r.Id)).ToArray(),
-            data.PullRequests.Where(p => repositoryIds.Contains(p.RepositoryId) && InLayer(p.Layer)).ToArray(),
-            layer == MetricLayer.Backend ? data.Pushes.Where(p => repositoryIds.Contains(p.RepositoryId)).ToArray() : [],
-            data.Builds.Where(b => repositoryIds.Contains(b.RepositoryId) && InLayer(b.Layer)).ToArray(),
+            repositories,
+            data.PullRequests.Where(p => layerIds.Contains(p.RepositoryId) && InLayer(p.Layer)).ToArray(),
+            layer == MetricLayer.Backend ? data.Pushes.Where(p => layerIds.Contains(p.RepositoryId)).ToArray() : [],
+            data.Builds.Where(b => layerIds.Contains(b.RepositoryId) && InLayer(b.Layer)).ToArray(),
             data.Deployments.Where(d => InLayer(d.Layer) &&
-                (d.RepositoryId is { } id && knownIds.Contains(id) ? repositoryIds.Contains(id) : includeUnmapped))
+                (d.RepositoryId is { } id && knownIds.Contains(id) ? layerIds.Contains(id) : includeUnmapped))
                 .Select(d => d.RepositoryId is { } id && !knownIds.Contains(id) ? d with { RepositoryId = null } : d).ToArray(),
             data.ProductionEnvironmentFound);
     }

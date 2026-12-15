@@ -12,6 +12,31 @@ namespace Dashboard.Tests;
 
 public sealed class AzureDevOpsClientTests
 {
+    [Theory]
+    [InlineData(true, MetricLayer.Frontend)]
+    [InlineData(false, MetricLayer.Backend)]
+    public async Task UsesDefaultBranchFoldersAndCachesTheResult(bool hasFrontend, MetricLayer layer)
+    {
+        using var handler = new AzureFixture(monorepoBuild: true, frontendFolder: hasFrontend);
+        using var http = new HttpClient(handler);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
+        }), cache);
+        var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string> { "api" });
+        var data = await source.LoadAsync(query, CancellationToken.None);
+        Assert.Equal(hasFrontend, Assert.Single(data.Repositories, repo => repo.Id == "api").HasFrontend);
+        Assert.Equal(layer, Assert.Single(data.Builds).Layer);
+        Assert.Equal(layer, Assert.Single(data.Deployments, deploy => deploy.Succeeded).Layer);
+        var front = MetricLayers.Select(data, query.RepositoryIds, MetricLayer.Frontend, false);
+        Assert.Equal(hasFrontend ? 1 : 0, front.Repositories.Count);
+        Assert.Equal(hasFrontend ? 1 : 0, front.PullRequests.Count);
+        Assert.Equal(hasFrontend, Assert.Single(await source.GetRepositoriesAsync(CancellationToken.None), repo => repo.Id == "api").HasFrontend);
+        Assert.Single(handler.Paths, path => path.Contains("/api/items?"));
+    }
+
     [Fact]
     public async Task SeparatesMonorepoPrLinesBuildsAndDeployLeadTimeByLayer()
     {
@@ -221,7 +246,8 @@ public sealed class AzureDevOpsClientTests
         Assert.Equal(new DateTimeOffset(2025, 3, 4, finishHour!.Value, 0, 0, TimeSpan.Zero), deployment.Finished);
     }
 
-    private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null, bool monorepoBuild = false) : HttpMessageHandler
+    private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null,
+        bool monorepoBuild = false, bool? frontendFolder = null) : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -302,6 +328,17 @@ public sealed class AzureDevOpsClientTests
                         {"id":"api","name":"API"},{"id":"web","name":"Web"},
                         {"id":"off","name":"Disabled","isDisabled":true},{"id":"maintenance","name":"Maintenance","isInMaintenance":true}
                         """;
+                    if (frontendFolder.HasValue)
+                        rows = rows.Replace("\"name\":\"API\"", "\"name\":\"API\",\"defaultBranch\":\"refs/heads/team/main\"", StringComparison.Ordinal);
+                    break;
+                case "git/repositories/api/items":
+                    Assert.Equal("team/main", query["versionDescriptor.version"]);
+                    Assert.Equal("branch", query["versionDescriptor.versionType"]);
+                    Assert.Equal("Full", query["recursionLevel"]);
+                    Assert.Equal("false", query["includeContentMetadata"]);
+                    rows = frontendFolder == true
+                        ? """{"path":"/apps/portal/aNgUlAr","gitObjectType":"tree"}"""
+                        : """{"path":"/apps/Angular-tools","isFolder":true},{"path":"/apps/Angular","gitObjectType":"blob"}""";
                     break;
                 case "git/pullrequests":
                     Assert.Equal(includeInactive ? "" : "api", query.GetValueOrDefault("searchCriteria.repositoryId").ToString());
@@ -348,6 +385,8 @@ public sealed class AzureDevOpsClientTests
                             """;
                     if (!nextPage && includeInactive)
                         rows += """,{"id":5,"completedOn":"2025-03-04T12:00:00Z","deploymentStatus":"succeeded","release":{"id":23},"releaseEnvironment":{"name":"PRD"}}""";
+                    if (frontendFolder.HasValue)
+                        rows = rows.Replace("Pipeline API", "Pipeline Web", StringComparison.Ordinal);
                     break;
                 case "release/releases":
                     Assert.Equal("artifacts", query["$expand"]);

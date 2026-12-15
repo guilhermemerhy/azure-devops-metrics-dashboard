@@ -18,11 +18,12 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         Cached(("repositories", OrganizationUrl, _settings.Project.Trim()),
             () => ReadPages<GitRepository>("git/repositories", [], PageKind.Token, token));
 
-    private static Repository[] ActiveRepositories(IEnumerable<GitRepository> catalog) =>
-        catalog.Where(r => !r.IsInactive).Select(r => new Repository(r.Id, r.Name)).ToArray();
-
-    public async Task<IReadOnlyList<Repository>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
-        ActiveRepositories(await LoadRepositoryCatalog(cancellationToken));
+    public async Task<IReadOnlyList<Repository>> GetRepositoriesAsync(CancellationToken cancellationToken)
+    {
+        var active = (await LoadRepositoryCatalog(cancellationToken)).Where(r => !r.IsInactive).ToArray();
+        var detected = await DetectFrontend(active, cancellationToken);
+        return active.Select((r, i) => new Repository(r.Id, r.Name, detected[i] == true)).ToArray();
+    }
 
     public Task<SourceData> LoadAsync(MetricsQuery query, CancellationToken cancellationToken) =>
         Cached(("dashboard", OrganizationUrl, _settings.Project.Trim(), query.From, query.To,
@@ -105,7 +106,8 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         Action<SourceData>? publishBasic = null)
     {
         var catalog = await LoadRepositoryCatalog(cancellationToken);
-        var repositories = ActiveRepositories(catalog);
+        var active = catalog.Where(r => !r.IsInactive).ToArray();
+        var repositories = active.Select(r => new Repository(r.Id, r.Name)).ToArray();
         var inactiveIds = catalog.Where(repo => repo.IsInactive).Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var selected = repositories.Where(r => query.IncludesRepository(r.Id)).ToArray();
         if (!query.IncludesAllRepositories && selected.Length != query.RepositoryIds.Count)
@@ -122,6 +124,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
                 (start, end) => LoadBuilds(FormatTime(start), FormatTime(end), null, cancellationToken),
                 build => build.Id, build => build.FinishTime);
         var releases = LoadClassicAttempts(query, cancellationToken, publishBasic is not null);
+        var detection = DetectFrontend(active, cancellationToken);
 
         async Task<MeasuredPull[]> MeasurePullRequests()
         {
@@ -130,17 +133,29 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             return await ReadPullChanges(eligible, query, cancellationToken);
         }
         var measured = MeasurePullRequests();
-        await Task.WhenAll(builds, releases, pushes, measured);
+        await Task.WhenAll(builds, releases, pushes, measured, detection);
+        var prs = measured.Result.SelectMany(pull => pull.Layers.Select(layer => pull.Basic with { Layer = layer })).ToArray();
         var deployments = (await MapClassicAttempts(releases.Result, builds.Result, inactiveIds, cancellationToken))
             .Select(d => d with { Layer = MetricLayers.ForDeploy(d.Details) }).ToArray();
+        var buildRuns = builds.Result.Where(b => b.Repository is { Type: "TfsGit" } r && repositoryIds.Contains(r.Id)
+                && b.StartTime.HasValue && b.FinishTime.HasValue)
+            .Select(b => new BuildRun(b.Repository!.Id, b.StartTime!.Value, b.FinishTime!.Value,
+                MetricLayers.ForBuild(b.Definition?.Name))).ToArray();
+        var frontendEvidence = prs.Where(pr => pr.Layer == MetricLayer.Frontend).Select(pr => pr.RepositoryId)
+            .Concat(buildRuns.Where(b => b.Layer == MetricLayer.Frontend).Select(b => b.RepositoryId))
+            .Concat(deployments.Where(d => d.Layer == MetricLayer.Frontend).Select(d => d.RepositoryId).OfType<string>())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < repositories.Length; i++)
+            repositories[i] = repositories[i] with { HasFrontend = detection.Result[i] ?? frontendEvidence.Contains(repositories[i].Id) };
+        var backendOnly = repositories.Where(r => !r.HasFrontend).Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hasFrontend = repositories.Any(r => r.HasFrontend);
+        deployments = deployments.Select(d => (d.RepositoryId is { } id ? backendOnly.Contains(id) : !hasFrontend)
+            ? d with { Layer = MetricLayer.Backend } : d).ToArray();
         var basic = new SourceData(
             repositories,
-            measured.Result.SelectMany(pull => pull.Layers.Select(layer => pull.Basic with { Layer = layer })).ToArray(),
+            prs,
             pushes.Result,
-            builds.Result.Where(b => b.Repository is { Type: "TfsGit" } r && repositoryIds.Contains(r.Id)
-                && b.StartTime.HasValue && b.FinishTime.HasValue)
-                .Select(b => new BuildRun(b.Repository!.Id, b.StartTime!.Value, b.FinishTime!.Value,
-                    MetricLayers.ForBuild(b.Definition?.Name))).ToArray(),
+            buildRuns.Select(b => backendOnly.Contains(b.RepositoryId) ? b with { Layer = MetricLayer.Backend } : b).ToArray(),
             deployments,
             releases.Result.Length > 0);
         publishBasic?.Invoke(basic);
@@ -310,7 +325,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
 
     private enum PageKind { Offset, Token }
     private sealed record Envelope<T>(T[] Value);
-    private sealed record GitRepository(string Id, string Name, bool? IsDisabled, bool? IsInMaintenance)
+    private sealed record GitRepository(string Id, string Name, bool? IsDisabled, bool? IsInMaintenance, string? DefaultBranch)
     {
         public bool IsInactive => IsDisabled == true || IsInMaintenance == true;
     }

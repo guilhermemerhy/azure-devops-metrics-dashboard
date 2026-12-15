@@ -12,7 +12,7 @@ public sealed record MetricsQuery(DateOnly From, DateOnly To, Granularity Granul
     private static DateTimeOffset AtMidnight(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 }
 
-public sealed record Repository(string Id, string Name);
+public sealed record Repository(string Id, string Name, bool HasFrontend = false);
 public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status,
     int? LinesChanged = null, string? TargetBranch = null, string? MergeCommit = null, double? LeadTimeHours = null,
     double? ReviewHours = null, double? PickupHours = null, OpenPullRequestDetails? OpenDetails = null,

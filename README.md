@@ -76,10 +76,12 @@ Dashboard e Feature Flags abrem sem aguardar o Azure DevOps. A coleta em segundo
 
 ## Separar Frontend e Backend
 
-Em **Camada**, **Todas** compara os indicadores, o DORA e as tendências sem somar Frontend e Backend. A tabela mostra uma linha por camada para cada repositório. Selecione uma camada para abrir também as entregas, metas, aprovadores e PRs antigos daquele recorte. A configuração do projeto do Azure DevOps não muda.
+Em **Camada**, **Todas** compara os indicadores, o DORA e as tendências sem somar Frontend e Backend. A tabela mostra Frontend apenas para repositórios cuja branch padrão contém uma das pastas configuradas. Se nenhum repositório do filtro tiver Frontend, o dashboard mostra somente Backend. Ao pesquisar repositórios, é possível adicionar todos os resultados visíveis sem perder a seleção anterior.
+
+A coleta em segundo plano verifica a árvore da branch padrão sem baixar conteúdo de arquivos e guarda o resultado em memória por seis horas. Quando a árvore estiver indisponível, a classificação usa como evidência os PRs, builds e deploys do recorte.
 
 - **PRs:** arquivos na pasta `Angular`, em qualquer nível do repositório, contam como Frontend; todos os demais, como Backend. A comparação é por nome completo da pasta, sem distinção de maiúsculas e minúsculas. Para outros nomes, configure `AzureDevOps:FrontendFolders` (padrão: `["Angular"]`). A classificação usa os caminhos da última iteração do PR. Um PR que altera as duas camadas conta uma vez em cada uma, com suas respectivas linhas. PRs sem caminhos disponíveis ou acima do limite de 500 arquivos ficam em Backend sem medição de linhas.
-- **Builds e releases clássicos:** se o nome da definição ou, no caso de releases, o nome do ambiente contiver `angular`, `front` ou `web` (sem distinção de maiúsculas e minúsculas), o evento conta como Frontend; os demais ficam em Backend. Ambientes de produção ainda precisam constar em `ProductionEnvironments`. O lead time só correlaciona merges e deploys da mesma camada. Deploys sem repositório reconhecido entram nos indicadores da camada apenas sem filtro de repositório.
+- **Builds e releases clássicos:** em repositórios com Frontend, se o nome da definição ou, no caso de releases, o nome do ambiente contiver `angular`, `front` ou `web` (sem distinção de maiúsculas e minúsculas), o evento conta como Frontend; os demais ficam em Backend. Ambientes de produção ainda precisam constar em `ProductionEnvironments`. O lead time só correlaciona merges e deploys da mesma camada. Deploys sem repositório reconhecido entram nos indicadores apenas sem filtro de repositório.
 - **Pushes:** ficam em Backend porque a consulta não traz os caminhos alterados. O ranking de pushes, por isso, não tem dados de Frontend.
 
 ## Como são calculadas as métricas

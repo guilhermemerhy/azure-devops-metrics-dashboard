@@ -7,6 +7,9 @@ function repositoriesRender() {
     const summary = document.getElementById("repo-summary");
     const options = [...picker.querySelectorAll(".repo-option")];
     const empty = document.getElementById("repo-empty");
+    const selectResults = document.getElementById("repo-select-results");
+    const frontend = document.querySelector('input[name="Camada"][value="Frontend"]');
+    const backend = document.querySelector('input[name="Camada"][value="Backend"]');
     const normalize = text => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
 
     function updateSummary() {
@@ -14,17 +17,33 @@ function repositoriesRender() {
         summary.textContent = chosen.length === 0 ? "Todos os repositórios"
             : chosen.length === 1 ? chosen[0].querySelector("span").textContent
                 : `${chosen.length} repositórios selecionados`;
+        if (options.length) {
+            const available = (chosen.length ? chosen : options)
+                .some(option => option.querySelector("input").dataset.frontend === "true");
+            frontend.closest("label").hidden = !available;
+            frontend.disabled = !available;
+            if (!available && !backend.checked) backend.checked = true;
+        }
     }
 
     function filter() {
         const term = normalize(search.value.trim());
         for (const option of options) option.hidden = !normalize(option.textContent).includes(term);
-        empty.hidden = options.some(option => !option.hidden);
+        const matches = options.filter(option => !option.hidden).length;
+        empty.hidden = matches !== 0;
+        selectResults.hidden = !term || matches === 0;
+        selectResults.textContent = matches === 1 ? "Selecionar 1 resultado" : `Selecionar todos os ${matches} resultados`;
     }
 
     search.addEventListener("input", filter);
     search.addEventListener("keydown", event => {
         if (event.key === "Enter") event.preventDefault();
+    });
+    selectResults.addEventListener("click", () => {
+        for (const option of options)
+            if (!option.hidden) option.querySelector("input").checked = true;
+        picker.closest("form").dataset.editing = "true";
+        updateSummary();
     });
     picker.addEventListener("change", updateSummary);
     picker.addEventListener("toggle", () => {
@@ -45,6 +64,7 @@ function repositoriesRender() {
     }, { signal: repositoryDocumentEvents.signal });
     document.getElementById("repo-clear").addEventListener("click", () => {
         for (const option of options) option.querySelector("input").checked = false;
+        picker.closest("form").dataset.editing = "true";
         updateSummary();
         search.focus();
     });

@@ -64,6 +64,8 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .filter-form .repo-option { flex-direction: row; align-items: center; padding: 4px 6px; border-radius: 5px; cursor: pointer; gap: 7px; overflow-wrap: anywhere; }
 .filter-form .repo-option[hidden] { display: none; }
 .repo-option:hover { background: #edf3ff; }
+.filter-form #repo-select-results { width: 100%; min-height: 28px; margin-top: 5px; padding: 4px 6px; background: #edf3ff; color: var(--blue); text-align: left; white-space: normal; }
+.layer-segments label[hidden] { display: none; }
 .repo-option input { width: 15px; min-height: 15px; accent-color: var(--blue); flex: none; }
 #repo-empty { color: var(--muted); padding: 6px; }
 .repo-menu-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--muted); }

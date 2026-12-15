@@ -4,8 +4,8 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
 {
     private static readonly Repository[] Repositories =
     [
-        new("commerce", "commerce"), new("catalogo", "catalogo"),
-        new("portal", "portal"), new("infra-platform", "infra-platform"),
+        new("commerce", "commerce", HasFrontend: true), new("catalogo", "catalogo", HasFrontend: true),
+        new("portal", "portal", HasFrontend: true), new("infra-platform", "infra-platform"),
         new("shared-libs", "shared-libs"), new("data-pipelines", "data-pipelines")
     ];
     private static readonly string[] OpenTitles =
@@ -36,7 +36,7 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
             for (var index = 0; index < Repositories.Length; index++)
             {
                 var repo = Repositories[index].Id;
-                var hasFrontend = index < 3;
+                var hasFrontend = Repositories[index].HasFrontend;
                 string Pipeline(int sequence) => hasFrontend && sequence % 2 == 0 ? "Angular" : "API";
                 var intensity = weekday ? random.Next(3, 10) : random.Next(0, 4);
                 var activity = Math.Max(0, intensity - index);

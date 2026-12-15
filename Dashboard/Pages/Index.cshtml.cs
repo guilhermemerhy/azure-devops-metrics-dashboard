@@ -22,6 +22,8 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
     public bool ProductionAvailable { get; private set; }
     public IReadOnlyList<LayerMetrics> Comparison { get; private set; } = [];
     public bool Comparing => Camada is null;
+    public bool FrontendAvailable => Loading || Repositories.Any(repo => repo.HasFrontend
+        && (Repositorio.Length == 0 || Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)));
     public DeliveryActivity? Delivery { get; private set; }
     public IReadOnlyList<PullRequestGoal> Goals { get; private set; } = [];
     public IReadOnlyList<StalePullRequest> StaleRequests { get; private set; } = [];
@@ -104,6 +106,11 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
     {
         var ids = Repositories.Where(repo => query.IncludesRepository(repo.Id))
             .Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!FrontendAvailable)
+        {
+            layer = MetricLayer.Backend;
+            Camada = nameof(MetricLayer.Backend);
+        }
         var slices = (layer is { } selected ? [selected] : Enum.GetValues<MetricLayer>())
             .Select(value => (Layer: value, Data: MetricLayers.Select(data, ids, value, query.IncludesAllRepositories))).ToArray();
         Comparison = slices.Select(slice => new LayerMetrics(slice.Layer,
