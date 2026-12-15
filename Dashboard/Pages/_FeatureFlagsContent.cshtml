@@ -19,6 +19,17 @@
         </div>
     </section>
 
+    @if (Model.Debt is { } debt)
+    {
+        <partial name="_FlagDebt" model="debt" />
+    }
+
+    <div class="panel flag-filter" role="search" aria-label="Filtrar demandas de Feature Flags">
+        <label for="flag-assignee">Responsável</label>
+        <input id="flag-assignee" data-snapshot-preserve type="search" name="responsavel" autocomplete="off" placeholder="Digite o nome ou Não atribuído…" aria-describedby="flag-assignee-hint" />
+        <p id="flag-assignee-hint">Filtra as duas listas. Os indicadores e o gráfico de dívida continuam gerais.</p>
+    </div>
+
     @if (Model.Loading)
     {
         <div class="snapshot-placeholders" aria-hidden="true">
@@ -28,10 +39,6 @@
     }
     else
     {
-        @if (Model.Debt is { } debt)
-        {
-            <partial name="_FlagDebt" model="debt" />
-        }
         <section class="panel repository-panel flag-panel" id="remocao" aria-labelledby="flag-queue-title">
             <div class="section-heading">
                 <div><h2 id="flag-queue-title">Lista de remoção de feature flags</h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>

@@ -25,6 +25,14 @@
                 const { html } = await response.json();
                 const next = new DOMParser().parseFromString(html, "text/html");
                 const oldMain = document.querySelector("main");
+                const activeElement = document.activeElement;
+                let restoreFocus = false;
+                for (const element of oldMain.querySelectorAll("[data-snapshot-preserve][id]")) {
+                    const replacement = next.getElementById(element.id);
+                    if (!replacement) continue;
+                    restoreFocus ||= element === activeElement;
+                    replacement.replaceWith(element);
+                }
                 const oldFilters = oldMain.querySelector(".filter-form");
                 const nextFilters = next.querySelector(".filter-form");
                 if (oldFilters?.dataset.editing === "true" && nextFilters) {
@@ -55,6 +63,7 @@
                 const chartData = next.getElementById("chart-data");
                 if (chartData) document.body.append(chartData);
                 oldMain.replaceWith(next.querySelector("main"));
+                if (restoreFocus) activeElement.focus({ preventScroll: true });
                 document.dispatchEvent(new Event("snapshot:render"));
                 if (!version && window.location.hash)
                     document.getElementById(window.location.hash.slice(1))?.scrollIntoView();

@@ -174,11 +174,12 @@ td { font-variant-numeric: tabular-nums; }
 .rule-mark { background: #e3f6f0; color: #13765d; font-weight: 750; }
 .flags-rule h2 { font-size: 15px; }
 .flags-rule p { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.45; }
-.flag-filter { display: grid; gap: 5px; padding: 12px 16px; margin-bottom: 10px; }
+.flag-filter { display: grid; gap: 5px; padding: 12px 16px; margin-top: 21px; }
 .flag-filter label { font-size: 13px; font-weight: 680; }
 .flag-filter input { max-width: 360px; }
 .flag-filter p { font-size: 12px; color: var(--muted); }
 .flag-panel { margin-top: 21px; }
+.flag-filter + .flag-panel { margin-top: 10px; }
 .flag-table, .flag-table th:first-child { text-align: left; }
 .flag-table th, .flag-table td { padding: 13px 15px; }
 .flag-table tbody th, .flag-table tbody .flag-parent { white-space: normal; min-width: 165px; }
