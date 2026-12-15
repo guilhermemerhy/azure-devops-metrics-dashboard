@@ -1,17 +1,11 @@
 @model FeatureFlagsModel
 <main class="shell">
-    <section class="intro" aria-labelledby="page-title">
-        <p class="eyebrow"><span></span> GESTÃO DE FEATURE FLAGS</p>
-        <h1 id="page-title">Feature Flags</h1>
-        <p>As duas listas mostram apenas demandas abertas com a tag ou o título indicando Feature Flags.</p>
-    </section>
-
     @if (!Model.Loading)
     {
         <nav class="section-nav" aria-label="Listas de Feature Flags">
             <a href="#divida">Dívida de Feature Flags</a>
-            <a href="#remocao">Fila de remoção <span class="meta">@IndexModel.Count(Model.Candidates.Count)</span></a>
-            <a href="#sem-pai">Demandas sem item pai <span class="meta">@IndexModel.Count(Model.OpenWithoutParent.Count)</span></a>
+            <a href="#remocao">Fila de remoção <span class="meta" data-flag-nav-count="remocao">@IndexModel.Count(Model.Candidates.Count)</span></a>
+            <a href="#sem-pai">Demandas sem item pai <span class="meta" data-flag-nav-count="sem-pai">@IndexModel.Count(Model.OpenWithoutParent.Count)</span></a>
         </nav>
     }
 
@@ -41,7 +35,7 @@
         <section class="panel repository-panel flag-panel" id="remocao" aria-labelledby="flag-queue-title">
             <div class="section-heading">
                 <div><h2 id="flag-queue-title">Lista de remoção de feature flags</h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
-                <span class="meta">@IndexModel.Count(Model.Candidates.Count) @(Model.Candidates.Count == 1 ? "candidata" : "candidatas")</span>
+                <span class="meta" data-flag-count data-flag-noun="candidata" aria-live="polite">@IndexModel.Count(Model.Candidates.Count) @(Model.Candidates.Count == 1 ? "candidata" : "candidatas")</span>
             </div>
             @if (Model.Candidates.Count == 0)
             {
@@ -49,6 +43,7 @@
             }
             else
             {
+                <p class="table-empty" data-flag-no-match hidden>Nenhuma candidata corresponde ao responsável pesquisado.</p>
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Item pai</th>
@@ -68,7 +63,7 @@
                                     }
                                 </th>
                                 <td><span class="flag-state">@candidate.Demand.State</span></td>
-                                <td>@FeatureFlagsModel.Assignee(candidate.Demand)</td>
+                                <td data-flag-assignee>@FeatureFlagsModel.Assignee(candidate.Demand)</td>
                                 <td class="flag-parent">
                                     @if (candidate.Parent.Url is { } parentUrl)
                                     {
@@ -94,7 +89,7 @@
         <section class="panel repository-panel flag-panel" id="sem-pai" aria-labelledby="unparented-title">
             <div class="section-heading">
                 <div><h2 id="unparented-title">Demands abertas sem parent</h2><p>Demandas abertas que não têm vínculo com um item pai.</p></div>
-                <span class="meta">@IndexModel.Count(Model.OpenWithoutParent.Count) @(Model.OpenWithoutParent.Count == 1 ? "demanda" : "demandas")</span>
+                <span class="meta" data-flag-count data-flag-noun="demanda" aria-live="polite">@IndexModel.Count(Model.OpenWithoutParent.Count) @(Model.OpenWithoutParent.Count == 1 ? "demanda" : "demandas")</span>
             </div>
             @if (Model.OpenWithoutParent.Count == 0)
             {
@@ -102,6 +97,7 @@
             }
             else
             {
+                <p class="table-empty" data-flag-no-match hidden>Nenhuma demanda corresponde ao responsável pesquisado.</p>
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="unparented-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Idade da flag</th></tr></thead>
@@ -120,7 +116,7 @@
                                     }
                                 </th>
                                 <td><span class="flag-state">@demand.State</span></td>
-                                <td>@FeatureFlagsModel.Assignee(demand)</td>
+                                <td data-flag-assignee>@FeatureFlagsModel.Assignee(demand)</td>
                                 <td>@Model.Age(demand)</td>
                             </tr>
                         }
