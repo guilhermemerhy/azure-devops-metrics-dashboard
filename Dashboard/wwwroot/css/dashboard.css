@@ -46,7 +46,7 @@ h1 { font-size: clamp(29px, 4vw, 38px); letter-spacing: -.045em; line-height: 1.
 .filter-icon, .card-icon { width: 33px; height: 33px; border-radius: 8px; display: grid; place-items: center; background: #edf2ff; color: #3358c9; flex: none; }
 .filters-heading h2 { font-size: 15px; }
 .section-heading p, .chart-heading p { color: var(--muted); font-size: 13px; line-height: 1.4; margin-top: 2px; }
-.filter-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .85fr) minmax(0, 1.2fr) auto auto; align-items: end; gap: 10px; flex: 1; min-width: 0; }
+.filter-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .85fr) minmax(0, 1.2fr) max-content max-content; align-items: end; gap: 10px; flex: 1; min-width: 0; }
 .filter-form label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; font-weight: 680; }
 input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; width: 100%; min-height: 38px; color: #223550; background: #fff; padding: 6px 10px; font-size: 13px; font-weight: 550; }
 .filter-form button { min-height: 38px; border: 1px solid transparent; color: white; background: var(--blue); border-radius: 7px; padding: 6px 13px; font-size: 13px; font-weight: 680; white-space: nowrap; }
@@ -73,8 +73,8 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .repo-menu-footer button:hover { background: #edf3ff; }
 .layer-filter { border: 0; padding: 0; margin: 0; min-width: 0; }
 .layer-filter legend { padding: 0; margin-bottom: 5px; font-size: 12px; font-weight: 680; }
-.layer-segments { display: flex; min-height: 38px; padding: 3px; background: #edf2fa; border: 1px solid var(--border); border-radius: 8px; }
-.layer-segments label { position: relative; flex: 1; cursor: pointer; text-align: center; }
+.layer-segments { display: flex; flex-wrap: wrap; min-height: 38px; padding: 3px; background: #edf2fa; border: 1px solid var(--border); border-radius: 8px; }
+.layer-segments label { position: relative; flex: 1 0 auto; cursor: pointer; text-align: center; }
 .layer-segments input { position: absolute; width: 1px; min-height: 1px; opacity: 0; }
 .layer-segments span { display: grid; place-items: center; height: 100%; padding: 2px 7px; border-radius: 5px; color: var(--muted); }
 .layer-segments input:checked + span { background: white; color: var(--blue); box-shadow: 0 1px 3px #15233e26; }

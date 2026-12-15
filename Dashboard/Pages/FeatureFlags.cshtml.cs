@@ -15,16 +15,33 @@ public sealed class FeatureFlagsModel(BackgroundMetrics source, TimeProvider clo
     public IReadOnlyList<FlagWorkItem> OpenWithoutParent { get; private set; } = [];
     public IReadOnlyList<FlagBoard>? Boards { get; private set; }
     public FlagDebt? Debt { get; private set; }
+    public string DebtResponsible { get; private set; } = "";
+    public IReadOnlyList<string> DebtBoards { get; private set; } = [];
     private DateTimeOffset Now { get; set; }
     public bool Loading => Debt is null;
 
-    public async Task<IActionResult> OnGetDataAsync(string? version)
+    public async Task<IActionResult> OnGetDataAsync(string? version, string[] board, string? responsavel)
     {
         Response.Headers.CacheControl = "no-store";
         var snapshot = source.FeatureFlags();
         if (SnapshotResponse.Status(this, snapshot, version) is { } status)
             return status;
-        var workItems = snapshot.Data!;
+        SetData(snapshot.Data!, board, responsavel, includeLists: true);
+        return await SnapshotResponse.RenderAsync(this, "_FeatureFlagsContent");
+    }
+
+    public async Task<IActionResult> OnGetDebtAsync(string[] board, string? responsavel)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var snapshot = source.FeatureFlags();
+        if (SnapshotResponse.Status(this, snapshot, null) is { } status)
+            return status;
+        SetData(snapshot.Data!, board, responsavel, includeLists: false);
+        return await SnapshotResponse.RenderAsync(this, "_FlagDebt");
+    }
+
+    private void SetData(FlagReviewItems workItems, string[] boards, string? responsible, bool includeLists)
+    {
         Now = clock.GetUtcNow();
         var configuredTeams = Rules.Teams.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -32,15 +49,21 @@ public sealed class FeatureFlagsModel(BackgroundMetrics source, TimeProvider clo
         var restrictBoards = Boards is not null && configuredTeams.Count > 0;
         bool InScope(FlagWorkItem item) => !restrictBoards || Boards!.Any(board => board.Matches(item.AreaPath));
         var demands = workItems.Demands.Where(InScope).ToArray();
-        Candidates = FeatureFlagReview.Select(workItems.Demands.Concat(workItems.Parents), Rules, Now)
-            .Where(candidate => InScope(candidate.Demand)).ToArray();
-        OpenWithoutParent = FeatureFlagReview.SelectOpenWithoutParent(demands, Rules);
-        Debt = FlagDebt.Calculate(demands, Rules, Candidates.Count, Now);
-        return await SnapshotResponse.RenderAsync(this, "_FeatureFlagsContent");
+        var candidates = FeatureFlagReview.Select(workItems.Demands.Concat(workItems.Parents), Rules, Now);
+        if (includeLists)
+        {
+            Candidates = candidates.Where(candidate => InScope(candidate.Demand)).ToArray();
+            OpenWithoutParent = FeatureFlagReview.SelectOpenWithoutParent(demands, Rules);
+        }
+        DebtResponsible = responsible?.Trim() ?? "";
+        DebtBoards = (Boards ?? []).Where(board => boards.Contains(board.Id, StringComparer.Ordinal)).Select(board => board.Id).ToArray();
+        var filtered = FeatureFlagReview.FilterDemands(demands, Boards, DebtBoards, DebtResponsible).ToArray();
+        var demandIds = filtered.Select(demand => demand.Id).ToHashSet();
+        Debt = FlagDebt.Calculate(filtered, Rules, candidates.Count(candidate => demandIds.Contains(candidate.Demand.Id)), Now);
     }
 
     public static string Assignee(FlagWorkItem demand) =>
-        string.IsNullOrWhiteSpace(demand.AssignedTo) ? "Não atribuído" : demand.AssignedTo;
+        FeatureFlagReview.Assignee(demand);
 
     public string Age(FlagWorkItem item) => FlagDebt.Age(item, Now) is { } days ? $"{days:N0} dias" : "—";
 

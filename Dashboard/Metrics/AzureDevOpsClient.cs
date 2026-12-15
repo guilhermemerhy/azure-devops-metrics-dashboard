@@ -22,7 +22,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     {
         var active = (await LoadRepositoryCatalog(cancellationToken)).Where(r => !r.IsInactive).ToArray();
         var detected = await DetectFrontend(active, cancellationToken);
-        return active.Select((r, i) => new Repository(r.Id, r.Name, detected[i] == true)).ToArray();
+        return active.Select((r, i) => new Repository(r.Id, r.Name, detected[i] == true, detected[i] is null)).ToArray();
     }
 
     public Task<SourceData> LoadAsync(MetricsQuery query, CancellationToken cancellationToken) =>
@@ -146,7 +146,11 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             .Concat(deployments.Where(d => d.Layer == MetricLayer.Frontend).Select(d => d.RepositoryId).OfType<string>())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < repositories.Length; i++)
-            repositories[i] = repositories[i] with { HasFrontend = detection.Result[i] ?? frontendEvidence.Contains(repositories[i].Id) };
+            repositories[i] = repositories[i] with
+            {
+                HasFrontend = detection.Result[i] ?? frontendEvidence.Contains(repositories[i].Id),
+                FrontendDetectionUnknown = detection.Result[i] is null && !frontendEvidence.Contains(repositories[i].Id)
+            };
         var backendOnly = repositories.Where(r => !r.HasFrontend).Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var hasFrontend = repositories.Any(r => r.HasFrontend);
         deployments = deployments.Select(d => (d.RepositoryId is { } id ? backendOnly.Contains(id) : !hasFrontend)

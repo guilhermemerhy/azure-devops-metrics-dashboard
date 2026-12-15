@@ -1,21 +1,25 @@
 @using Dashboard.FeatureFlags
 @using System.Text.Json
-@model FlagDebt
+@model FeatureFlagsModel
+@{ var debt = Model.Debt!; }
+<div id="flag-debt" data-responsible="@Model.DebtResponsible" data-boards="@JsonSerializer.Serialize(Model.DebtBoards)">
+<p id="flag-debt-filter-status" class="notice" role="status" hidden></p>
 <section class="overview" id="divida" aria-labelledby="debt-title">
     <div class="section-heading">
         <div><h2 id="debt-title">Dívida de Feature Flags</h2><p>Demandas identificadas como flags no Azure DevOps, não o estado de ativação no código.</p></div>
     </div>
     <div class="dora-grid">
-        <article class="panel card"><h3>Flags ativas</h3><strong>@IndexModel.Count(Model.Active)</strong><p>Demandas ainda abertas</p></article>
-        <article class="panel card"><h3>Idade média</h3><strong>@IndexModel.Duration(Model.AverageAge, "dias")</strong><p>Desde a criação das demandas abertas com data conhecida</p></article>
-        <article class="panel card"><h3>Flag ativa mais antiga</h3><strong>@(Model.OldestAge is { } days ? $"{days:N0} dias" : "—")</strong>
-            <p>@if (Model.Oldest?.Url is { } url) { <a href="@url">#@Model.Oldest.Id · @Model.Oldest.Title</a> }
-                else if (Model.Oldest is { } oldest) { <span>#@oldest.Id · @oldest.Title</span> }</p></article>
-        <article class="panel card"><h3>Na fila de remoção</h3><strong>@IndexModel.Count(Model.Queued)</strong><p><a href="#remocao">Ver demandas candidatas ↓</a></p></article>
+        <article class="panel card"><h3>Flags ativas</h3><strong>@IndexModel.Count(debt.Active)</strong><p>Demandas ainda abertas</p></article>
+        <article class="panel card"><h3>Idade média</h3><strong>@IndexModel.Duration(debt.AverageAge, "dias")</strong><p>Desde a criação das demandas abertas com data conhecida</p></article>
+        <article class="panel card"><h3>Flag ativa mais antiga</h3><strong>@(debt.OldestAge is { } days ? $"{days:N0} dias" : "—")</strong>
+            <p>@if (debt.Oldest?.Url is { } url) { <a href="@url">#@debt.Oldest.Id · @debt.Oldest.Title</a> }
+                else if (debt.Oldest is { } oldest) { <span>#@oldest.Id · @oldest.Title</span> }</p></article>
+        <article class="panel card"><h3>Na fila de remoção</h3><strong>@IndexModel.Count(debt.Queued)</strong><p><a href="#remocao">Ver demandas candidatas ↓</a></p></article>
     </div>
 </section>
 <article class="panel chart-panel">
     <div class="chart-heading"><div><h2>Evolução da dívida</h2><p>Criações, encerramentos e saldo acumulado · últimas 12 semanas (UTC).</p></div></div>
     <div class="chart-canvas" id="flag-debt-region"><canvas id="flag-debt-chart" role="img" aria-label="Flags criadas, removidas e saldo acumulado por semana"></canvas></div>
 </article>
-<script type="application/json" id="flag-debt-data">@Html.Raw(JsonSerializer.Serialize(Model.Trend, new JsonSerializerOptions(JsonSerializerDefaults.Web)))</script>
+<script type="application/json" id="flag-debt-data">@Html.Raw(JsonSerializer.Serialize(debt.Trend, new JsonSerializerOptions(JsonSerializerDefaults.Web)))</script>
+</div>

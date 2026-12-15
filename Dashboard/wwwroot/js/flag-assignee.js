@@ -7,7 +7,8 @@
     const boardOptions = () => [...document.querySelectorAll(".flag-board-option")];
 
     function filterLists() {
-        const search = normalize(input.value.trim());
+        const responsible = input.value.trim();
+        const search = normalize(responsible);
         const boards = new Set(boardOptions().map(option => option.firstElementChild.value)
             .filter(id => selectedBoards.has(id)));
         for (const section of document.querySelectorAll(".flag-panel")) {
@@ -30,6 +31,10 @@
             const label = `${navBadge.textContent} ${badge.dataset.flagNoun}${count === 1 ? "" : "s"}`;
             if (badge.textContent !== label) badge.textContent = label;
         }
+        const filters = new URLSearchParams();
+        if (responsible) filters.set(input.name, responsible);
+        for (const id of boards) filters.append("board", id);
+        document.dispatchEvent(new CustomEvent("flag-filters:change", { detail: filters.toString() }));
     }
 
     input.addEventListener("input", () => {

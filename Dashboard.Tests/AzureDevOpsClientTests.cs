@@ -28,12 +28,28 @@ public sealed class AzureDevOpsClientTests
         var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string> { "api" });
         var data = await source.LoadAsync(query, CancellationToken.None);
         Assert.Equal(hasFrontend, Assert.Single(data.Repositories, repo => repo.Id == "api").HasFrontend);
+        Assert.Equal(hasFrontend, Assert.Single(data.Repositories, repo => repo.Id == "api").FrontendSelectable);
         Assert.Equal(layer, Assert.Single(data.Builds).Layer);
         Assert.Equal(layer, Assert.Single(data.Deployments, deploy => deploy.Succeeded).Layer);
         var front = MetricLayers.Select(data, query.RepositoryIds, MetricLayer.Frontend, false);
         Assert.Equal(hasFrontend ? 1 : 0, front.Repositories.Count);
         Assert.Equal(hasFrontend ? 1 : 0, front.PullRequests.Count);
         Assert.Equal(hasFrontend, Assert.Single(await source.GetRepositoriesAsync(CancellationToken.None), repo => repo.Id == "api").HasFrontend);
+        Assert.Single(handler.Paths, path => path.Contains("/api/items?"));
+    }
+
+    [Fact]
+    public async Task KeepsFrontendSelectableWhenFolderDetectionIsUnavailable()
+    {
+        using var handler = new AzureFixture(frontendLookupUnavailable: true);
+        using var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var client = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions { Organization = "org", Project = "Meu Projeto" }));
+
+        var repo = Assert.Single(await client.GetRepositoriesAsync(CancellationToken.None), repo => repo.Id == "api");
+
+        Assert.False(repo.HasFrontend);
+        Assert.True(repo.FrontendSelectable);
         Assert.Single(handler.Paths, path => path.Contains("/api/items?"));
     }
 
@@ -255,6 +271,45 @@ public sealed class AzureDevOpsClientTests
         Assert.Equal(new DateTimeOffset(2025, 3, 4, finishHour!.Value, 0, 0, TimeSpan.Zero), deployment.Finished);
     }
 
+    [Theory]
+    [InlineData("canceled", "Approved", "active", "approved")]
+    [InlineData("cancelled", "Approved", "active", "approved")]
+    [InlineData("succeeded", "Canceled", "active", "approved")]
+    [InlineData("succeeded", "Cancelled", "active", "approved")]
+    [InlineData("succeeded", "PhaseCanceled", "active", "approved")]
+    [InlineData("abandoned", "Approved", "active", "approved")]
+    [InlineData("succeeded", "Abandoned", "active", "approved")]
+    [InlineData("succeeded", "Approved", "abandoned", "approved")]
+    [InlineData("succeeded", "Approved", "active", "rejected")]
+    public async Task IgnoresCanceledAttemptsEvenWhenPostDeploymentApprovalWasRejected(
+        string deployment, string operation, string release, string preApproval)
+    {
+        using var handler = new AzureFixture(classicAttempts: $$"""
+            {"id":1,"deploymentStatus":"{{deployment}}","operationStatus":"{{operation}}",
+             "release":{"id":21,"status":"{{release}}"},"releaseEnvironment":{"name":"PRD"},
+             "completedOn":"2025-03-04T10:00:00Z","preDeployApprovals":[{"status":"{{preApproval}}"}],
+             "postDeployApprovals":[{"status":"rejected","isAutomated":false,"modifiedOn":"2025-03-04T14:00:00Z"}]}
+            """);
+        using var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
+        }));
+        var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string> { "api" });
+
+        var data = await source.LoadAsync(query, CancellationToken.None);
+
+        Assert.Empty(data.Deployments);
+        Assert.Empty(DeliveryActivity.Select(data, query).Deployments);
+        var metrics = MetricsCalculator.Calculate(data, query).Totals;
+        Assert.Equal(0, metrics.Deployments);
+        Assert.Null(metrics.DeploymentsPerDay);
+        Assert.Null(metrics.ChangeFailureRate);
+        Assert.Null(metrics.RecoveryHours);
+        Assert.Null(metrics.MedianLeadTimeHours);
+    }
+
     [Fact]
     public async Task ComparesMainToProductionOutsideTheMetricsWindowAndFallsBackToMaster()
     {
@@ -270,10 +325,11 @@ public sealed class AzureDevOpsClientTests
 
         var api = Assert.Single(data.PendingProduction!, row => row.RepositoryId == "api");
         Assert.Equal("main", api.Branch);
-        Assert.Equal(2, api.CommitCount);
+        Assert.Equal(3, api.CommitCount);
         Assert.Equal(new DateTimeOffset(2025, 2, 4, 10, 0, 0, TimeSpan.Zero), api.LastDeployAt);
-        Assert.Equal(new DateTimeOffset(2025, 2, 5, 10, 0, 0, TimeSpan.Zero), api.FirstPendingAt);
-        Assert.EndsWith("/commit/older", api.CommitUrl);
+        Assert.Equal(new DateTimeOffset(2025, 2, 5, 10, 0, 0, TimeSpan.Zero), api.WaitingSince);
+        Assert.Equal(3, api.DaysWaiting(new(2025, 2, 8)));
+        Assert.EndsWith("/commit/older", api.WaitingCommitUrl);
         var web = Assert.Single(data.PendingProduction!, row => row.RepositoryId == "web");
         Assert.Equal("master", web.Branch);
         Assert.Null(web.LastDeployAt);
@@ -281,7 +337,8 @@ public sealed class AzureDevOpsClientTests
     }
 
     private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null,
-        bool monorepoBuild = false, bool? frontendFolder = null, bool pendingProduction = false) : HttpMessageHandler
+        bool monorepoBuild = false, bool? frontendFolder = null, bool pendingProduction = false,
+        bool frontendLookupUnavailable = false) : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -355,6 +412,7 @@ public sealed class AzureDevOpsClientTests
                     {
                         var skip when skip == "0" => """{"commitId":"newer","committer":{"date":"2025-02-06T10:00:00Z"}}""",
                         var skip when skip == "1" => """{"commitId":"older","committer":{"date":"2025-02-05T10:00:00Z"}}""",
+                        var skip when skip == "2" => """{"commitId":"before-deploy","committer":{"date":"2025-02-03T10:00:00Z"}}""",
                         _ => ""
                     };
                     break;
@@ -395,10 +453,12 @@ public sealed class AzureDevOpsClientTests
                         {"id":"api","name":"API"},{"id":"web","name":"Web"},
                         {"id":"off","name":"Disabled","isDisabled":true},{"id":"maintenance","name":"Maintenance","isInMaintenance":true}
                         """;
-                    if (frontendFolder.HasValue)
+                    if (frontendFolder.HasValue || frontendLookupUnavailable)
                         rows = rows.Replace("\"name\":\"API\"", "\"name\":\"API\",\"defaultBranch\":\"refs/heads/team/main\"", StringComparison.Ordinal);
                     break;
                 case "git/repositories/api/items":
+                    if (frontendLookupUnavailable)
+                        return new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden);
                     Assert.Equal("team/main", query["versionDescriptor.version"]);
                     Assert.Equal("branch", query["versionDescriptor.versionType"]);
                     Assert.Equal("Full", query["recursionLevel"]);

@@ -64,7 +64,7 @@
                             @foreach (var repo in Model.Repositories)
                             {
                                 <label class="repo-option">
-                                    <input type="checkbox" name="Repositorio" value="@repo.Id" data-frontend="@(repo.HasFrontend ? "true" : "false")" checked="@Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)" />
+                                    <input type="checkbox" name="Repositorio" value="@repo.Id" data-frontend="@(repo.FrontendSelectable ? "true" : "false")" checked="@Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)" />
                                     <span>@repo.Name</span>
                                 </label>
                             }

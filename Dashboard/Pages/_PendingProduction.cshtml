@@ -4,6 +4,7 @@
     var pending = rows.Where(row => row.CommitCount > 0).ToArray();
     var names = Model.Repositories.ToDictionary(repo => repo.Id, repo => repo.Name, StringComparer.OrdinalIgnoreCase);
     var unavailable = rows.Count - pending.Length;
+    var longestWait = pending.Select(row => row.DaysWaiting(Model.Today)).Max();
 }
 <section class="flow-section analysis-section" id="pendencias-prd" aria-labelledby="pending-production-title">
     <div class="section-heading">
@@ -15,9 +16,10 @@
     @if (Model.PendingProduction is not null)
     {
         <article class="panel card pending-production-card">
-            <h3>Commits aguardando produção</h3>
-            <strong>@IndexModel.Count(pending.Sum(row => row.CommitCount ?? 0))</strong>
-            <p>@IndexModel.Count(pending.Length) @(pending.Length == 1 ? "repositório com pendências" : "repositórios com pendências")</p>
+            <h3>Dias sem publicar em PRD</h3>
+            <strong>@(longestWait is { } days ? IndexModel.Count(days) : "—")</strong>
+            <p>Maior espera desde o primeiro commit sem deploy posterior</p>
+            <p>@IndexModel.Count(pending.Sum(row => row.CommitCount ?? 0)) commits em @IndexModel.Count(pending.Length) @(pending.Length == 1 ? "repositório" : "repositórios")</p>
         </article>
     }
     <article class="panel repository-panel">
@@ -46,25 +48,24 @@
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="pending-production-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Repositório</th><th scope="col">Branch</th><th scope="col">Commits pendentes</th>
-                            <th scope="col">Último deploy em PRD (UTC)</th><th scope="col">Dias sem deploy em PRD</th>
-                            <th scope="col">Commit mais antigo pendente (UTC)</th><th scope="col">Dias de espera</th></tr></thead>
+                            <th scope="col">Dias sem publicar em PRD</th><th scope="col">Primeiro commit sem deploy posterior (UTC)</th>
+                            <th scope="col">Último deploy em PRD (UTC)</th></tr></thead>
                         <tbody>
                         @foreach (var row in pending.OrderBy(row => names.GetValueOrDefault(row.RepositoryId, row.RepositoryId)))
                         {
                             <tr>
                                 <th scope="row">@names.GetValueOrDefault(row.RepositoryId, row.RepositoryId)</th>
                                 <td>@row.Branch</td><td>@IndexModel.Count(row.CommitCount!.Value)</td>
-                                <td>@(row.LastDeployAt is { } deploy ? deploy.UtcDateTime.ToString("dd/MM/yyyy") : "Sem deploy registrado")</td>
-                                <td>@(row.LastDeployAt is { } last ? IndexModel.Count(Model.DaysSince(last)) : "—")</td>
+                                <td><strong>@(row.DaysWaiting(Model.Today) is { } wait ? IndexModel.Count(wait) : "—")</strong></td>
                                 <td>
-                                    @if (row.FirstPendingAt is { } first)
+                                    @if (row.WaitingSince is { } first)
                                     {
-                                        @if (row.CommitUrl is { } url) { <a class="flag-work-item" href="@url">@first.UtcDateTime.ToString("dd/MM/yyyy")</a> }
+                                        @if (row.WaitingCommitUrl is { } url) { <a class="flag-work-item" href="@url">@first.UtcDateTime.ToString("dd/MM/yyyy")</a> }
                                         else { @first.UtcDateTime.ToString("dd/MM/yyyy") }
                                     }
                                     else { <text>—</text> }
                                 </td>
-                                <td>@(row.FirstPendingAt is { } oldest ? IndexModel.Count(Model.DaysSince(oldest)) : "—")</td>
+                                <td>@(row.LastDeployAt is { } deploy ? deploy.UtcDateTime.ToString("dd/MM/yyyy") : "Sem deploy registrado")</td>
                             </tr>
                         }
                         </tbody>

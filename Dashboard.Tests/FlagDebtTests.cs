@@ -6,6 +6,31 @@ namespace Dashboard.Tests;
 public sealed class FlagDebtTests
 {
     [Fact]
+    public void FiltersHistoricalAndOpenFlagsByBoardAndResponsibleBeforeCalculatingDebt()
+    {
+        var now = new DateTimeOffset(2025, 3, 12, 0, 0, 0, TimeSpan.Zero);
+        FlagWorkItem Item(int id, string area, string? owner, bool closed = false) =>
+            new(id, "Demand", "Feature Flag", closed ? "Closed" : "Active", null,
+                closed ? now.AddDays(-1) : null, null, null, owner, CreatedAt: now.AddDays(-1), AreaPath: area);
+        FlagBoard[] boards =
+        [
+            new("one", "Comércio", [new("Commerce", true)]),
+            new("two", "Plataforma", [new("Platform", false)])
+        ];
+        var items = new[] { Item(1, "Commerce", null), Item(2, "Commerce", null, true),
+            Item(3, "Commerce", "Ana"), Item(4, "Platform", null) };
+        var filtered = FeatureFlagReview.FilterDemands(items, boards, ["one"], "NAO atribuido");
+
+        var debt = FlagDebt.Calculate(filtered, new(), 0, now);
+
+        Assert.Equal(1, debt.Active);
+        Assert.Equal(1, debt.Oldest!.Id);
+        Assert.Equal(2, debt.Trend[^1].Created);
+        Assert.Equal(1, debt.Trend[^1].Removed);
+        Assert.Equal(1, debt.Trend[^1].Balance);
+    }
+
+    [Fact]
     public void MeasuresAgesAndCarriesPriorBalanceIntoTheWeeklyTrend()
     {
         var now = new DateTimeOffset(2025, 3, 12, 0, 0, 0, TimeSpan.Zero);

@@ -89,8 +89,8 @@ public sealed partial class AzureDevOpsClient
             if (deploy is not null && string.IsNullOrWhiteSpace(deploy.SourceCommit))
                 return new(repo.Id, branch[11..], null, null, deploy.Finished, null);
             var comparison = SameId(head, deploy?.SourceCommit) ? new PendingCommits(0, null, null)
-                : await CacheImmutable(("pending-prod", OrganizationUrl, repo.Id, head, deploy?.SourceCommit),
-                    () => CountPending(path, head, deploy?.SourceCommit, token), _ => true);
+                : await CacheImmutable(("pending-prod", OrganizationUrl, repo.Id, head, deploy?.SourceCommit, deploy?.Finished),
+                    () => CountPending(path, head, deploy, token), _ => true);
             var link = comparison.FirstId is { } id
                 ? $"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_git/{Uri.EscapeDataString(repo.Id)}/commit/{Uri.EscapeDataString(id)}"
                 : null;
@@ -103,7 +103,7 @@ public sealed partial class AzureDevOpsClient
         }
     }
 
-    private async Task<PendingCommits> CountPending(string path, string head, string? deployedCommit, CancellationToken token)
+    private async Task<PendingCommits> CountPending(string path, string head, Deployment? lastDeploy, CancellationToken token)
     {
         var parameters = new Dictionary<string, string?>
         {
@@ -111,7 +111,7 @@ public sealed partial class AzureDevOpsClient
             ["searchCriteria.itemVersion.versionType"] = "commit",
             ["searchCriteria.$top"] = "1000"
         };
-        if (deployedCommit is not null)
+        if (lastDeploy?.SourceCommit is { } deployedCommit)
         {
             parameters["searchCriteria.compareVersion.version"] = deployedCommit;
             parameters["searchCriteria.compareVersion.versionType"] = "commit";
@@ -131,8 +131,8 @@ public sealed partial class AzureDevOpsClient
                 if (commit.CommitId is not { Length: > 0 } id || !seen.Add(id))
                     continue;
                 progress = true;
-                if (oldest is null || (commit.Committer?.Date is { } at
-                    && (oldest.Committer?.Date is not { } first || at < first)))
+                if (commit.Committer?.Date is { } at && (lastDeploy is null || at > lastDeploy.Finished)
+                    && (oldest?.Committer?.Date is not { } first || at < first))
                     oldest = commit;
             }
             if (commits.Length == 0)

@@ -84,10 +84,14 @@ public sealed partial class AzureDevOpsClient
 
     private sealed record ClassicAttempt(int Id, string? DeploymentStatus, DateTimeOffset? CompletedOn, DateTimeOffset? LastModifiedOn,
         ClassicReleaseReference? Release, ClassicReleaseReference? ReleaseDefinition, ClassicEnvironment? ReleaseEnvironment, int? DefinitionEnvironmentId,
-        ClassicApproval?[]? PostDeployApprovals)
+        ClassicApproval?[]? PostDeployApprovals, string? OperationStatus, ClassicApproval?[]? PreDeployApprovals)
     {
         public ClassicOutcome? GetOutcome()
         {
+            if (WasCanceled(DeploymentStatus) || WasCanceled(OperationStatus) || SameId(Release?.Status, "abandoned")
+                || (PreDeployApprovals ?? []).Any(approval => SameId(approval?.Status, "rejected")))
+                return null;
+
             var finished = CompletedOn is { } date && date != default ? date : LastModifiedOn ?? default;
             var manual = (PostDeployApprovals ?? []).OfType<ClassicApproval>().Where(approval => !approval.IsAutomated).ToArray();
             DateTimeOffset? DecisionTime(ClassicApproval approval) =>
@@ -104,12 +108,15 @@ public sealed partial class AzureDevOpsClient
             var approvedAt = manual.Select(approval => DecisionTime(approval) ?? LastModifiedOn).Max();
             return new(this, approvedAt ?? finished, true);
         }
+
+        private static bool WasCanceled(string? status) => status?.Trim().ToLowerInvariant() is
+            "canceled" or "cancelled" or "phasecanceled" or "phasecancelled" or "abandoned";
     }
 
     private sealed record ClassicOutcome(ClassicAttempt Attempt, DateTimeOffset Finished, bool Succeeded, bool Rejected = false);
     private sealed record ClassicApproval(string? Status, bool IsAutomated, DateTimeOffset? ModifiedOn);
     private sealed record ClassicEnvironment(string? Name);
-    private sealed record ClassicReleaseReference(int Id, string? Name);
+    private sealed record ClassicReleaseReference(int Id, string? Name, string? Status);
     private sealed record ClassicRelease(int Id, ClassicArtifact[]? Artifacts);
     private sealed record ClassicArtifact(string? Type, bool IsPrimary, Dictionary<string, ClassicReference?>? DefinitionReference);
     private sealed record ClassicReference(string? Id);

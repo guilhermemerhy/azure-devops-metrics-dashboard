@@ -12,7 +12,10 @@ public sealed record MetricsQuery(DateOnly From, DateOnly To, Granularity Granul
     private static DateTimeOffset AtMidnight(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 }
 
-public sealed record Repository(string Id, string Name, bool HasFrontend = false);
+public sealed record Repository(string Id, string Name, bool HasFrontend = false, bool FrontendDetectionUnknown = false)
+{
+    public bool FrontendSelectable => HasFrontend || FrontendDetectionUnknown;
+}
 public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status,
     int? LinesChanged = null, string? TargetBranch = null, string? MergeCommit = null, double? LeadTimeHours = null,
     double? ReviewHours = null, double? PickupHours = null, OpenPullRequestDetails? OpenDetails = null,
@@ -40,7 +43,11 @@ public sealed record SourceData(
     IReadOnlyList<PendingProduction>? PendingProduction = null);
 
 public sealed record PendingProduction(string RepositoryId, string Branch, int? CommitCount,
-    DateTimeOffset? FirstPendingAt, DateTimeOffset? LastDeployAt, string? CommitUrl);
+    DateTimeOffset? WaitingSince, DateTimeOffset? LastDeployAt, string? WaitingCommitUrl)
+{
+    public int? DaysWaiting(DateOnly today) => WaitingSince is { } first
+        ? Math.Max(0, today.DayNumber - DateOnly.FromDateTime(first.UtcDateTime).DayNumber) : null;
+}
 
 public interface IMetricsSource
 {

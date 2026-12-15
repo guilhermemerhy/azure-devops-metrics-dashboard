@@ -19,9 +19,9 @@
         </div>
     </section>
 
-    @if (Model.Debt is { } debt)
+    @if (Model.Debt is not null)
     {
-        <partial name="_FlagDebt" model="debt" />
+        <partial name="_FlagDebt" model="Model" />
     }
 
     <div class="panel flag-filter" role="search" aria-label="Filtrar demandas de Feature Flags">
@@ -52,7 +52,7 @@
         {
             <p>@(Model.Boards is null ? "Não foi possível carregar os boards do Azure DevOps." : "Nenhum board disponível para a configuração atual.")</p>
         }
-        <p id="flag-filter-hint">Os filtros se aplicam às duas listas. Os indicadores e o gráfico de dívida não mudam com a seleção.</p>
+        <p id="flag-filter-hint">Os filtros se aplicam às listas e à dívida de Feature Flags.</p>
     </div>
 
     @if (Model.Loading)
