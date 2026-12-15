@@ -5,6 +5,9 @@
     Layout = null;
     var layers = Model.Comparison;
     var metrics = layers.FirstOrDefault()?.Metrics;
+    var repositoryRows = layers.SelectMany(layer => layer.Metrics.Repositories.Select(row => (layer.Layer, Row: row)))
+        .GroupBy(entry => entry.Row.Repository.Id, StringComparer.OrdinalIgnoreCase)
+        .OrderBy(group => group.First().Row.Repository.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     var navigation = (Model.DemoMode, "metrics");
     var selected = Model.Repositories.Where(repo => Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
     var repositorySummary = selected.Length switch
@@ -69,15 +72,6 @@
                     <option value="dia" selected="@(Model.Agrupamento == "dia")">Dia</option>
                     <option value="semana" selected="@(Model.Agrupamento == "semana")">Semana</option>
                     <option value="mes" selected="@(Model.Agrupamento == "mes")">Mês</option>
-                </select>
-            </label>
-            <label>Projeto
-                <select name="Projeto">
-                    <option value="">Todos os projetos</option>
-                    @foreach (var project in Model.ProjectOptions)
-                    {
-                        <option selected="@string.Equals(Model.Projeto, project, StringComparison.OrdinalIgnoreCase)">@project</option>
-                    }
                 </select>
             </label>
             <div class="repository-filter">
@@ -233,7 +227,7 @@
         {
             <section class="panel layer-detail-prompt analysis-section" id="entregas">
                 <div class="section-heading">
-                    <div><h2>Entregas e fluxo de PR</h2><p>Escolha Frontend, Backend ou Outros no filtro Camada para abrir entregas, metas, aprovadores e PRs antigos sem misturar camadas.</p></div>
+                    <div><h2>Entregas e fluxo de PR</h2><p>Escolha Frontend ou Backend no filtro Camada para abrir entregas, metas, aprovadores e PRs antigos sem misturar camadas.</p></div>
                     <a class="section-shortcut" href="#filtros">Escolher camada ↑</a>
                 </div>
             </section>
@@ -270,9 +264,9 @@
 
         <section class="panel repository-panel analysis-section" id="repositorios" aria-labelledby="repository-title">
             <div class="section-heading">
-                <div><h2 id="repository-title">Por projeto e repositório</h2><p>Subtotais por camada, sem total combinado. Deslize para ver todas as métricas.</p></div>
+                <div><h2 id="repository-title">Por repositório</h2><p>Frontend e Backend em linhas separadas. Deslize para ver todas as métricas.</p></div>
             </div>
-            @if (Model.Projects.Count == 0)
+            @if (repositoryRows.Length == 0)
             {
                 <p class="table-empty">Nenhum repositório disponível.</p>
             }
@@ -286,23 +280,18 @@
                             <th scope="col">Lead time DORA (mediana)</th><th scope="col">Deploys/dia</th>
                             <th scope="col">Taxa de falha</th><th scope="col">MTTR</th><th scope="col">PR Pickup Time</th>
                         </tr></thead>
-                        @foreach (var project in Model.Projects)
+                        @foreach (var repository in repositoryRows)
                         {
                             <tbody>
-                            <tr class="project-heading"><th scope="rowgroup" colspan="13">@project.Name</th></tr>
-                            @foreach (var group in project.Layers)
-                            {
-                            <tr>
-                                <th scope="row"><span class="layer-badge" data-layer="@group.Layer">@group.Layer</span> Subtotal</th>
-                                <partial name="_RepositoryMetricCells" model="(group.Subtotal, Model.ProductionAvailable)" />
-                            </tr>
-                            @foreach (var row in group.Rows)
+                            @foreach (var entry in repository)
                             {
                                 <tr>
-                                    <th scope="row"><svg class="icon"><use href="#icon-repo"/></svg> @row.Repository.Name</th>
-                                    <partial name="_RepositoryMetricCells" model="(row.Values, Model.ProductionAvailable)" />
+                                    <th scope="row">
+                                        <span class="repository-layer-name"><svg class="icon"><use href="#icon-repo"/></svg> @entry.Row.Repository.Name</span>
+                                        <span class="layer-badge" data-layer="@entry.Layer">@entry.Layer</span>
+                                    </th>
+                                    <partial name="_RepositoryMetricCells" model="(entry.Row.Values, Model.ProductionAvailable)" />
                                 </tr>
-                            }
                             }
                             </tbody>
                         }

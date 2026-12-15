@@ -18,36 +18,25 @@ public sealed class AzureDevOpsClientTests
         http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
         var options = new AzureDevOpsOptions
         {
-            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"],
-            RepositoryLayers = new()
-            {
-                ["API"] = new()
-                {
-                    Project = "Portal",
-                    Paths = new() { ["/src/frontend/**"] = MetricLayer.Frontend, ["/src/backend"] = MetricLayer.Backend },
-                    Builds = new() { ["Pipeline Web"] = MetricLayer.Frontend },
-                    Releases = new() { ["Pipeline API"] = MetricLayer.Backend }
-                }
-            }
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
         };
         var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string> { "api" });
         var data = await new AzureDevOpsClient(http, Options.Create(options)).LoadAsync(query, CancellationToken.None);
-        var scopes = data.Repositories.ToDictionary(repo => repo.Id, repo => MetricLayers.Resolve(repo, options));
-        var front = MetricLayers.Select(data, scopes, query.RepositoryIds, MetricLayer.Frontend, false);
-        var back = MetricLayers.Select(data, scopes, query.RepositoryIds, MetricLayer.Backend, false);
-        var other = MetricLayers.Select(data, scopes, query.RepositoryIds, MetricLayer.Outros, false);
+        var front = MetricLayers.Select(data, query.RepositoryIds, MetricLayer.Frontend, false);
+        var back = MetricLayers.Select(data, query.RepositoryIds, MetricLayer.Backend, false);
 
         Assert.Equal(1, Assert.Single(front.PullRequests).LinesChanged);
         Assert.Null(Assert.Single(front.PullRequests).LeadTimeHours);
-        Assert.Equal(2, Assert.Single(back.PullRequests).LinesChanged);
-        Assert.Equal(2, Assert.Single(back.PullRequests).LeadTimeHours);
+        var completed = Assert.Single(back.PullRequests, request => request.IsCompleted);
+        Assert.Equal(2, completed.LinesChanged);
+        Assert.Equal(2, completed.LeadTimeHours);
         Assert.Equal(60, MetricsCalculator.Calculate(front, query).Totals.AverageBuildMinutes);
         Assert.Empty(back.Builds);
         Assert.Empty(front.Deployments);
-        Assert.True(Assert.Single(back.Deployments).Succeeded);
-        Assert.False(Assert.Single(other.Deployments).Succeeded);
-        Assert.Single(other.Pushes);
-        Assert.Single(other.PullRequests, request => request.Status == "active");
+        Assert.Single(back.Deployments, deploy => deploy.Succeeded);
+        Assert.Single(back.Deployments, deploy => !deploy.Succeeded);
+        Assert.Single(back.Pushes);
+        Assert.Single(back.PullRequests, request => request.Status == "active");
     }
 
     [Fact]
@@ -264,7 +253,9 @@ public sealed class AzureDevOpsClientTests
                     Assert.Equal("0", query["$compareTo"]);
                     return query["$skip"] == "0"
                         ? Json("""{"changeEntries":[{"item":{"objectId":"new","originalObjectId":"old","path":"/src/backend/api.cs"},"changeType":"edit"}],"nextSkip":100,"nextTop":100}""")
-                        : Json("""{"changeEntries":[{"item":{"objectId":"added","path":"/src/frontend/app.js"},"changeType":"add"}],"nextSkip":0,"nextTop":0}""");
+                        : monorepoBuild
+                            ? Json("""{"changeEntries":[{"item":{"objectId":"added","path":"/src/Angular/app.js"},"changeType":"add"}],"nextSkip":0,"nextTop":0}""")
+                            : Json("""{"changeEntries":[{"item":{"objectId":"added","path":"/src/frontend/app.js"},"changeType":"add"}],"nextSkip":0,"nextTop":0}""");
                 case "git/repositories/api/blobs/old":
                     return Raw("same\nbefore\n");
                 case "git/repositories/api/blobs/new":

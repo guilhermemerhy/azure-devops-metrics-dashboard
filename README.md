@@ -67,27 +67,11 @@ O dashboard ignora repositórios que o Azure DevOps marca como desabilitados (`i
 
 ## Separar Frontend e Backend
 
-Use **Projeto** para escolher um agrupamento lógico de repositórios (não muda o projeto conectado do Azure DevOps). Em **Camada**, **Todas** compara os indicadores, o DORA e as tendências sem somar as camadas. A tabela agrupa os repositórios por projeto e mostra subtotais por camada. Selecione uma camada para abrir também as entregas, metas, aprovadores e PRs antigos daquele recorte.
+Em **Camada**, **Todas** compara os indicadores, o DORA e as tendências sem somar Frontend e Backend. A tabela mostra uma linha por camada para cada repositório. Selecione uma camada para abrir também as entregas, metas, aprovadores e PRs antigos daquele recorte. A configuração do projeto do Azure DevOps não muda.
 
-- **Repositórios separados:** nomes como `commerce-web` e `commerce-api` entram no projeto lógico `commerce`. Os prefixos ou sufixos separados por hífen `front`, `frontend`, `web`, `ui` e `app` identificam Frontend; `back`, `backend`, `api`, `service` e `svc` identificam Backend. Sem correspondência, o repositório fica em **Outros**. A configuração explícita por nome do repositório tem prioridade.
-- **Monorepo:** configure caminhos em `Paths` (prefixos de diretório, com `/**` opcional; o mais específico vence). Usa os caminhos retornados pela última iteração do PR. Um PR que altera ambas as camadas conta uma vez em cada camada, mas cada camada só contabiliza suas próprias linhas alteradas. O lead time só correlaciona merges e deploys da mesma camada. Builds são identificados pelo nome exato da definição; releases clássicos, pelo nome exato da definição ou, se não houver correspondência, pelo ambiente. As comparações de nomes e caminhos ignoram maiúsculas e minúsculas.
-
-Exemplo de configuração (dentro de `AzureDevOps` em `Dashboard/appsettings.json`):
-
-```json
-"RepositoryLayers": {
-  "loja-vitrine": { "Project": "commerce", "Layer": "Frontend" },
-  "portal": {
-    "Project": "portal",
-    "Paths": { "/src/frontend/**": "Frontend", "/src/backend/**": "Backend" },
-    "Builds": { "Portal Web CI": "Frontend", "Portal API CI": "Backend" },
-    "Releases": { "Portal Web CD": "Frontend" },
-    "Environments": { "PRD API": "Backend" }
-  }
-}
-```
-
-Ambientes usados para classificar deploy ainda precisam constar em `ProductionEnvironments`. No monorepo, pushes não são separados por caminho; ficam em **Outros**, assim como eventos sem regra correspondente ou PRs sem caminhos disponíveis (por exemplo, acima do limite de 500 arquivos). Deploys sem repositório reconhecido aparecem em **Outros** somente sem filtro de projeto ou repositório. A demo ilustra repositórios separados com `commerce-web` e `commerce-api` e um monorepo com `portal`.
+- **PRs:** arquivos na pasta `Angular`, em qualquer nível do repositório, contam como Frontend; todos os demais, como Backend. A comparação é por nome completo da pasta, sem distinção de maiúsculas e minúsculas. Para outros nomes, configure `AzureDevOps:FrontendFolders` (padrão: `["Angular"]`). A classificação usa os caminhos da última iteração do PR. Um PR que altera as duas camadas conta uma vez em cada uma, com suas respectivas linhas. PRs sem caminhos disponíveis ou acima do limite de 500 arquivos ficam em Backend sem medição de linhas.
+- **Builds e releases clássicos:** se o nome da definição ou, no caso de releases, o nome do ambiente contiver `angular`, `front` ou `web` (sem distinção de maiúsculas e minúsculas), o evento conta como Frontend; os demais ficam em Backend. Ambientes de produção ainda precisam constar em `ProductionEnvironments`. O lead time só correlaciona merges e deploys da mesma camada. Deploys sem repositório reconhecido entram nos indicadores da camada apenas sem filtro de repositório.
+- **Pushes:** ficam em Backend porque a consulta não traz os caminhos alterados. O ranking de pushes, por isso, não tem dados de Frontend.
 
 ## Como são calculadas as métricas
 

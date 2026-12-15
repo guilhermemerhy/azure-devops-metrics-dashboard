@@ -46,7 +46,7 @@ h1 { font-size: clamp(29px, 4vw, 38px); letter-spacing: -.045em; line-height: 1.
 .filter-icon, .card-icon { width: 33px; height: 33px; border-radius: 8px; display: grid; place-items: center; background: #edf2ff; color: #3358c9; flex: none; }
 .filters-heading h2 { font-size: 15px; }
 .section-heading p, .chart-heading p { color: var(--muted); font-size: 13px; line-height: 1.4; margin-top: 2px; }
-.filter-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .85fr) minmax(0, 1fr) minmax(0, 1.2fr) auto auto; align-items: end; gap: 10px; flex: 1; min-width: 0; }
+.filter-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .85fr) minmax(0, 1.2fr) auto auto; align-items: end; gap: 10px; flex: 1; min-width: 0; }
 .filter-form label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; font-weight: 680; }
 input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; width: 100%; min-height: 38px; color: #223550; background: #fff; padding: 6px 10px; font-size: 13px; font-weight: 550; }
 .filter-form button { min-height: 38px; border: 1px solid transparent; color: white; background: var(--blue); border-radius: 7px; padding: 6px 13px; font-size: 13px; font-weight: 680; white-space: nowrap; }
@@ -82,14 +82,12 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .layer-block { min-width: 0; padding: 12px; border-radius: 13px; border: 1px solid var(--layer-edge); background: var(--layer-surface); }
 [data-layer="Frontend"] { --layer-surface: #edf2ff; --layer-edge: #d4dfff; --layer-text: #244dc7; }
 [data-layer="Backend"] { --layer-surface: #eaf7f2; --layer-edge: #cce8dc; --layer-text: #086d59; }
-[data-layer="Outros"] { --layer-surface: #f2edf8; --layer-edge: #e4d9f1; --layer-text: #664683; }
-.compare-layers .layer-block[data-layer="Outros"] { grid-column: 1 / -1; }
 .layer-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
 .layer-badge { display: inline-block; color: var(--layer-text); background: var(--layer-surface); border: 1px solid var(--layer-edge); border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: 730; }
 .layer-block .layer-heading .layer-badge { background: white; }
 .layer-note { color: var(--muted); font-size: 12px; margin-top: 8px; }
-.compare-layers .layer-block:not([data-layer="Outros"]) .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.compare-layers .layer-block:not([data-layer="Outros"]) .dora-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.compare-layers .layer-block .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.compare-layers .layer-block .dora-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .layer-detail-prompt { margin-top: 20px; padding: 14px; }
 .layer-detail-prompt .section-heading { margin-bottom: 0; flex-wrap: wrap; }
 .overview { margin: 22px 0 15px; }
@@ -164,7 +162,8 @@ td { font-variant-numeric: tabular-nums; }
 .repository-panel tbody tr:nth-child(even) { background: #f8faff; }
 .repository-comparison tr > :first-child { position: sticky; left: 0; box-shadow: 1px 0 var(--border); background: #fff; }
 .repository-comparison thead tr > :first-child, .repository-comparison tbody tr:nth-child(even) > :first-child { background: #f8faff; }
-.repository-comparison tr.project-heading > th { position: static; background: #eaf0fa; color: #344e76; font-weight: 760; text-transform: uppercase; letter-spacing: .045em; }
+.repository-comparison tbody + tbody tr:first-child > * { border-top: 2px solid var(--border); }
+.repository-layer-name { display: block; margin-bottom: 4px; }
 .closure { display: flex; align-items: start; flex-direction: column; gap: 5px; }
 .flags-rule { display: flex; align-items: flex-start; gap: 11px; padding: 15px 17px; }
 .rule-mark { background: #e3f6f0; color: #13765d; font-weight: 750; }
@@ -216,7 +215,7 @@ a.flag-work-item:hover { text-decoration: underline; }
     .flow-section > .section-heading { flex-wrap: wrap; }
 }
 @media (max-width: 420px) {
-    .compare-layers .layer-block:not([data-layer="Outros"]) .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .compare-layers .layer-block .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 420px) {
     .shell { width: calc(100% - 24px); }

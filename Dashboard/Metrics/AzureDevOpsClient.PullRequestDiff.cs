@@ -11,8 +11,7 @@ public sealed partial class AzureDevOpsClient
     private const int MaxBlobBytes = 1024 * 1024;
     private const int MaxChangedFiles = 500;
 
-    private async Task<PullRequest[]> TranslatePullRequests(PullRequestDto[] pulls, MetricsQuery query,
-        IReadOnlyDictionary<string, RepositoryScope> scopes, CancellationToken token)
+    private async Task<PullRequest[]> TranslatePullRequests(PullRequestDto[] pulls, MetricsQuery query, CancellationToken token)
     {
         var results = new PullRequest[pulls.Length][];
         await Parallel.ForEachAsync(Enumerable.Range(0, pulls.Length),
@@ -20,18 +19,17 @@ public sealed partial class AzureDevOpsClient
             {
                 var pr = pulls[index];
                 var mergedInPeriod = SameId(pr.Status, "completed") && pr.ClosedDate is { } closed && query.Contains(closed);
-                var scope = scopes[pr.Repository.Id];
                 var changes = (query.Contains(pr.CreationDate) || mergedInPeriod) && pr.SupportsIterations != false
-                    ? await GetChangedLines(pr, scope, ct)
+                    ? await GetChangedLines(pr, ct)
                     : [];
                 var (review, pickup) = mergedInPeriod ? await GetReviewTimes(pr, ct) : default;
                 var translated = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status,
-                    changes.GetValueOrDefault(MetricLayer.Outros),
+                    null,
                     pr.TargetRefName, pr.LastMergeCommit?.CommitId, ReviewHours: review, PickupHours: pickup,
                     OpenDetails: SameId(pr.Status, "active") ? GetOpenPullRequestDetails(pr) : null,
                     CompletedDetails: mergedInPeriod ? GetCompletedPullRequestDetails(pr) : null);
-                results[index] = !scope.IsMonorepo ? [translated] : changes.Count == 0
-                    ? [translated with { Layer = MetricLayer.Outros }]
+                results[index] = changes.Count == 0
+                    ? [translated with { Layer = MetricLayer.Backend }]
                     : changes.Select(change => translated with { Layer = change.Key, LinesChanged = change.Value }).ToArray();
             });
         return results.SelectMany(result => result).ToArray();
@@ -56,7 +54,7 @@ public sealed partial class AzureDevOpsClient
     private string PullRequestUrl(PullRequestDto pr) =>
         FormattableString.Invariant($"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_git/{Uri.EscapeDataString(pr.Repository.Name)}/pullrequest/{pr.PullRequestId}");
 
-    private async Task<Dictionary<MetricLayer, int?>> GetChangedLines(PullRequestDto pr, RepositoryScope scope, CancellationToken token)
+    private async Task<Dictionary<MetricLayer, int?>> GetChangedLines(PullRequestDto pr, CancellationToken token)
     {
         var repositoryPath = $"git/repositories/{Uri.EscapeDataString(pr.Repository.Id)}";
         var iterationsPath = $"{repositoryPath}/pullRequests/{pr.PullRequestId}/iterations";
@@ -67,8 +65,6 @@ public sealed partial class AzureDevOpsClient
                 return [];
 
             var totals = new Dictionary<MetricLayer, int?>();
-            if (!scope.IsMonorepo)
-                totals[MetricLayer.Outros] = 0;
             var count = 0;
             var skip = 0;
             var top = PageSize;
@@ -90,17 +86,15 @@ public sealed partial class AzureDevOpsClient
                     if (++count > MaxChangedFiles)
                         return [];
 
-                    var layer = scope.IsMonorepo ? scope.ForPath(item.Path) : MetricLayer.Outros;
+                    var layer = MetricLayers.ForPath(item.Path, _settings.FrontendFolders);
                     var current = totals.GetValueOrDefault(layer, 0);
                     if (current is null)
                         continue;
                     totals[layer] = current + await MeasureFile(change, item);
-                    if (!scope.IsMonorepo && totals[layer] is null)
-                        return [];
                 }
 
                 if (page.NextSkip == 0)
-                    return totals;
+                    return count == 0 ? new() { [MetricLayer.Backend] = 0 } : totals;
                 if (page.NextSkip <= skip)
                     throw new JsonException("O Azure DevOps repetiu uma página de alterações.");
                 skip = page.NextSkip;

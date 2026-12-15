@@ -12,7 +12,7 @@ public sealed record MetricsQuery(DateOnly From, DateOnly To, Granularity Granul
     private static DateTimeOffset AtMidnight(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 }
 
-public sealed record Repository(string Id, string Name, RepositoryScope? Scope = null);
+public sealed record Repository(string Id, string Name);
 public sealed record PullRequest(string RepositoryId, DateTimeOffset Created, DateTimeOffset? Closed, string Status,
     int? LinesChanged = null, string? TargetBranch = null, string? MergeCommit = null, double? LeadTimeHours = null,
     double? ReviewHours = null, double? PickupHours = null, OpenPullRequestDetails? OpenDetails = null,
@@ -52,5 +52,5 @@ public sealed class AzureDevOpsOptions
     public string[] RemediationBranchPrefixes { get; set; } = [];
     public int CacheMinutes { get; set; } = 5;
     public int MaxConcurrency { get; set; } = 4;
-    public Dictionary<string, RepositoryLayerRule> RepositoryLayers { get; set; } = new();
+    public string[] FrontendFolders { get; set; } = ["Angular"];
 }

@@ -17,7 +17,7 @@
         changeFailureRate: "%", recoveryHours: " h", averagePickupHours: " h"
     };
     const color = "#51647f";
-    const layerColors = { Frontend: "#335eea", Backend: "#087c64", Outros: "#75549b" };
+    const layerColors = { Frontend: "#335eea", Backend: "#087c64" };
     Chart.defaults.font.family = 'Inter, system-ui, "Segoe UI", sans-serif';
     Chart.defaults.font.size = 11;
     Chart.defaults.color = color;
