@@ -1,4 +1,5 @@
-(() => {
+function flagdebtRender() {
+    if (!document.getElementById("flag-debt-data")) return;
     const rows = JSON.parse(document.getElementById("flag-debt-data").textContent);
     if (!window.Chart) {
         document.getElementById("flag-debt-region").textContent = "Não foi possível carregar o gráfico.";
@@ -17,4 +18,6 @@
         options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
             scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
     });
-})();
+}
+document.addEventListener("snapshot:render", flagdebtRender);
+flagdebtRender();

@@ -1,0 +1,133 @@
+@model FeatureFlagsModel
+<main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow"><span></span> GESTÃO DE FEATURE FLAGS</p>
+        <h1 id="page-title">Feature Flags</h1>
+        <p>As duas listas mostram apenas demandas abertas com a tag ou o título indicando Feature Flags.</p>
+    </section>
+
+    @if (!Model.Loading)
+    {
+        <nav class="section-nav" aria-label="Listas de Feature Flags">
+            <a href="#divida">Dívida de Feature Flags</a>
+            <a href="#remocao">Fila de remoção <span class="meta">@IndexModel.Count(Model.Candidates.Count)</span></a>
+            <a href="#sem-pai">Demandas sem item pai <span class="meta">@IndexModel.Count(Model.OpenWithoutParent.Count)</span></a>
+        </nav>
+    }
+
+    <section class="panel flags-rule" aria-labelledby="rule-title">
+        <span class="filter-icon rule-mark" aria-hidden="true">✓</span>
+        <div>
+            <h2 id="rule-title">Critério de inclusão</h2>
+            <p>Na fila de remoção, o item pai da demanda do tipo <strong>@Model.Rules.WorkItemType</strong> deve estar em
+                <strong>@string.Join(", ", Model.Rules.ClosedStates.Where(s => !string.IsNullOrWhiteSpace(s)))</strong>
+                há mais de <strong>@Model.Rules.DaysThreshold dias</strong>. A lista é para revisão: nenhuma flag é removida automaticamente.</p>
+        </div>
+    </section>
+
+    @if (Model.Loading)
+    {
+        <div class="snapshot-placeholders" aria-hidden="true">
+            <section class="panel">Dívida de Feature Flags</section><section class="panel">Fila de remoção</section>
+            <section class="panel">Demandas sem item pai</section>
+        </div>
+    }
+    else
+    {
+        @if (Model.Debt is { } debt)
+        {
+            <partial name="_FlagDebt" model="debt" />
+        }
+        <section class="panel repository-panel flag-panel" id="remocao" aria-labelledby="flag-queue-title">
+            <div class="section-heading">
+                <div><h2 id="flag-queue-title">Lista de remoção de feature flags</h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
+                <span class="meta">@IndexModel.Count(Model.Candidates.Count) @(Model.Candidates.Count == 1 ? "candidata" : "candidatas")</span>
+            </div>
+            @if (Model.Candidates.Count == 0)
+            {
+                <p class="table-empty">Nenhuma demanda atende ao critério de remoção.</p>
+            }
+            else
+            {
+                <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
+                    <table class="flag-table">
+                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Item pai</th>
+                            <th scope="col">Idade da flag</th><th scope="col">Fechamento do pai (UTC)</th></tr></thead>
+                        <tbody>
+                        @foreach (var candidate in Model.Candidates)
+                        {
+                            <tr>
+                                <th scope="row">
+                                    @if (candidate.Demand.Url is { } demandUrl)
+                                    {
+                                        <a href="@demandUrl" class="flag-work-item"><span>#@candidate.Demand.Id</span> @candidate.Demand.Title</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="flag-work-item"><span>#@candidate.Demand.Id</span> @candidate.Demand.Title</span>
+                                    }
+                                </th>
+                                <td><span class="flag-state">@candidate.Demand.State</span></td>
+                                <td>@FeatureFlagsModel.Assignee(candidate.Demand)</td>
+                                <td class="flag-parent">
+                                    @if (candidate.Parent.Url is { } parentUrl)
+                                    {
+                                        <a href="@parentUrl" class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</span>
+                                    }
+                                </td>
+                                <td>@Model.Age(candidate.Demand)</td>
+                                <td><div class="closure">
+                                    <time datetime="@candidate.ParentClosedAt.ToString("O")">@candidate.ParentClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time>
+                                    <span class="flag-age">Há @candidate.DaysSinceClosed dias</span>
+                                </div></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+        <section class="panel repository-panel flag-panel" id="sem-pai" aria-labelledby="unparented-title">
+            <div class="section-heading">
+                <div><h2 id="unparented-title">Demands abertas sem parent</h2><p>Demandas abertas que não têm vínculo com um item pai.</p></div>
+                <span class="meta">@IndexModel.Count(Model.OpenWithoutParent.Count) @(Model.OpenWithoutParent.Count == 1 ? "demanda" : "demandas")</span>
+            </div>
+            @if (Model.OpenWithoutParent.Count == 0)
+            {
+                <p class="table-empty">Nenhuma demanda aberta sem item pai.</p>
+            }
+            else
+            {
+                <div class="table-scroll" tabindex="0" role="region" aria-labelledby="unparented-title">
+                    <table class="flag-table">
+                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Idade da flag</th></tr></thead>
+                        <tbody>
+                        @foreach (var demand in Model.OpenWithoutParent)
+                        {
+                            <tr>
+                                <th scope="row">
+                                    @if (demand.Url is { } demandUrl)
+                                    {
+                                        <a href="@demandUrl" class="flag-work-item"><span>#@demand.Id</span> @demand.Title</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="flag-work-item"><span>#@demand.Id</span> @demand.Title</span>
+                                    }
+                                </th>
+                                <td><span class="flag-state">@demand.State</span></td>
+                                <td>@FeatureFlagsModel.Assignee(demand)</td>
+                                <td>@Model.Age(demand)</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</main>

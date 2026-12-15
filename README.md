@@ -63,7 +63,16 @@ Para usar apenas um nome via variáveis, defina o segundo valor como vazio. Para
 
 A conta do PAT também precisa ter acesso ao projeto, aos repositórios, aos pipelines e aos ambientes consultados. O app não tem login próprio: não o exponha em rede sem autenticação e controle de acesso à frente dele.
 
-O dashboard ignora repositórios que o Azure DevOps marca como desabilitados (`isDisabled`) ou em manutenção (`isInMaintenance`). O cache em memória de repositórios e dos dados de uma consulta dura 5 minutos por padrão (`AzureDevOps__CacheMinutes`; use `0` para desativar). A chave dos dados inclui a organização, o projeto, as datas e os repositórios selecionados; trocar apenas o agrupamento não refaz a busca. `AzureDevOps__MaxConcurrency` limita as chamadas HTTP simultâneas (padrão: 4).
+O dashboard ignora repositórios que o Azure DevOps marca como desabilitados (`isDisabled`) ou em manutenção (`isInMaintenance`).
+
+### Carregamento e cache
+
+Dashboard e Feature Flags abrem sem aguardar o Azure DevOps. A coleta em segundo plano pré-aquece as duas telas e só executa uma vez por recorte de datas. A página consulta o estado da coleta sem aguardar: recebe HTTP 202 enquanto ainda não há dados, mostra métricas básicas antes dos cálculos demorados e mantém o último resultado completo durante as atualizações. O horário indicado é o da última coleta completa bem-sucedida.
+
+- `AzureDevOps__RefreshMinutes`: intervalo de atualização (padrão 5, entre 1 e 60). A janela padrão (últimos 30 dias) é compartilhada por subintervalos e filtros de repositório, camada e agrupamento. Janelas fora da padrão são coletadas sob demanda.
+- `AzureDevOps__CacheMinutes`: tempo de cache do catálogo e dos pais de Feature Flags (padrão 5, entre 0 e 60; `0` desativa esse cache com prazo configurável). O cache é exclusivamente em memória: reiniciar o processo exige nova coleta.
+- A coleta incremental reaproveita builds, pushes, tentativas de release e PRs completados, com sobreposição de dez minutos para absorver atrasos. Consulta novamente PRs ativos e busca deploys modificados, inclusive quando uma aprovação pós-deploy é decidida. Para PRs completados, alterações, linhas e medições de threads são reutilizadas pelo ID do PR e commit de merge; comparações de commits para lead time também são reutilizadas.
+- `AzureDevOps__MaxConcurrency`: limite de chamadas HTTP simultâneas por instância (padrão 8, entre 1 e 32). HTTP 429 e 503 têm até três novas tentativas com espera exponencial, jitter e respeito ao `Retry-After`, dentro do timeout do cliente.
 
 ## Separar Frontend e Backend
 

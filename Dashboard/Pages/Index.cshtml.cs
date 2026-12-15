@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Dashboard.Metrics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -9,8 +8,8 @@ namespace Dashboard.Pages;
 
 public sealed record LayerMetrics(MetricLayer Layer, DashboardMetrics Metrics);
 
-public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptions<AzureDevOpsOptions> options,
-    IOptions<PullRequestGoalOptions> goalOptions, IOptions<PullRequestFlowOptions> flowOptions, ILogger<IndexModel> logger) : PageModel
+public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOptions<AzureDevOpsOptions> options,
+    IOptions<PullRequestGoalOptions> goalOptions, IOptions<PullRequestFlowOptions> flowOptions) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? Inicio { get; set; }
     [BindProperty(SupportsGet = true)] public string? Fim { get; set; }
@@ -30,14 +29,43 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
     public IReadOnlyList<Repository> Repositories { get; private set; } = [];
     public string? Error { get; private set; }
     public string? Notice { get; private set; }
+    public bool Loading { get; private set; }
 
-    public async Task OnGetAsync(CancellationToken cancellationToken)
+    public void OnGet() => Initialize(out _, out _);
+
+    public async Task<IActionResult> OnGetDataAsync(string? version)
     {
+        Response.Headers.CacheControl = "no-store";
+        if (!Initialize(out var query, out var layer))
+            return await SnapshotResponse.RenderAsync(this, "_IndexContent");
+        var snapshot = source.Dashboard(query!);
+        if (SnapshotResponse.Status(this, snapshot, version) is { } status)
+            return status;
+        var data = snapshot.Data!;
+        Loading = false;
+        SetRepositories(data.Repositories);
+        if (!query!.RepositoryIds.IsSubsetOf(Repositories.Select(r => r.Id)))
+        {
+            Error = "Um ou mais repositórios selecionados não estão disponíveis no projeto.";
+            return await SnapshotResponse.RenderAsync(this, "_IndexContent");
+        }
+        SetMetrics(data, query, layer);
+        ProductionAvailable = data.ProductionEnvironmentFound;
+        if (!data.ProductionEnvironmentFound)
+            Notice = "Nenhum deploy clássico concluído foi encontrado nos ambientes de produção configurados a partir do início do período.";
+        else if (Comparison.Sum(group => group.Metrics.UnmappedDeployments) is > 0 and var unmapped)
+            Notice = $"Deploys em PRD sem repositório identificado: {unmapped:N0}. Entram nos indicadores da camada, mas não na tabela por repositório.";
+        return await SnapshotResponse.RenderAsync(this, "_IndexContent");
+    }
+
+    private bool Initialize(out MetricsQuery? query, out MetricLayer? layer)
+    {
+        query = null;
         var today = Today;
         Inicio ??= InputDate(today.AddDays(-29));
         Fim ??= InputDate(today);
         Agrupamento ??= "semana";
-        MetricLayer? layer = Camada?.ToLowerInvariant() switch
+        layer = Camada?.ToLowerInvariant() switch
         {
             "frontend" => MetricLayer.Frontend, "backend" => MetricLayer.Backend, _ => null
         };
@@ -48,15 +76,13 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
             || from < new DateOnly(1900, 1, 1) || to > today || from > to)
         {
             Error = "Selecione um intervalo válido, com datas entre 01/01/1900 e hoje.";
-            await LoadRepositoryOptionsAsync(cancellationToken);
-            return;
+            return false;
         }
 
         if (to.DayNumber - from.DayNumber >= 366)
         {
             Error = "Selecione um intervalo de até 366 dias.";
-            await LoadRepositoryOptionsAsync(cancellationToken);
-            return;
+            return false;
         }
 
         var granularity = Agrupamento switch
@@ -69,28 +95,9 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
             Agrupamento = "semana";
 
         var selected = Repositorio.Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var query = new MetricsQuery(from, to, granularity, selected);
-        try
-        {
-            var data = await source.LoadAsync(query, cancellationToken);
-            SetRepositories(data.Repositories);
-            if (!selected.IsSubsetOf(Repositories.Select(r => r.Id)))
-            {
-                Error = "Um ou mais repositórios selecionados não estão disponíveis no projeto.";
-                return;
-            }
-
-            SetMetrics(data, query, layer);
-            ProductionAvailable = data.ProductionEnvironmentFound;
-            if (!data.ProductionEnvironmentFound)
-                Notice = "Nenhum deploy clássico concluído foi encontrado nos ambientes de produção configurados a partir do início do período.";
-            else if (Comparison.Sum(group => group.Metrics.UnmappedDeployments) is > 0 and var unmapped)
-                Notice = $"Deploys em PRD sem repositório identificado: {unmapped:N0}. Entram nos indicadores da camada, mas não na tabela por repositório.";
-        }
-        catch (Exception ex) when (IsSourceError(ex, cancellationToken))
-        {
-            ReportSourceError(ex);
-        }
+        query = new MetricsQuery(from, to, granularity, selected);
+        Loading = true;
+        return true;
     }
 
     private void SetMetrics(SourceData data, MetricsQuery query, MetricLayer? layer)
@@ -114,32 +121,6 @@ public sealed class IndexModel(IMetricsSource source, TimeProvider clock, IOptio
     {
         Repositories = repositories.OrderBy(repo => repo.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
-
-    private async Task LoadRepositoryOptionsAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            SetRepositories(await source.GetRepositoriesAsync(cancellationToken));
-        }
-        catch (Exception ex) when (IsSourceError(ex, cancellationToken))
-        {
-            LogSourceError(ex);
-        }
-    }
-
-    private void ReportSourceError(Exception exception)
-    {
-        LogSourceError(exception);
-        Error = "Não foi possível carregar os dados. Verifique a organização, o projeto, as permissões do PAT e tente novamente.";
-    }
-
-    private void LogSourceError(Exception exception) =>
-        logger.LogWarning("Falha ao consultar o Azure DevOps: {Type} (status {Status}).",
-            exception.GetType().Name, (exception as HttpRequestException)?.StatusCode);
-
-    private static bool IsSourceError(Exception exception, CancellationToken token) =>
-        exception is HttpRequestException or JsonException or NotSupportedException
-        || (exception is OperationCanceledException && !token.IsCancellationRequested);
 
     public static string InputDate(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static string Count(int number) => number.ToString("N0");

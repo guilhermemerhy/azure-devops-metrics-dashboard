@@ -1,0 +1,293 @@
+@model IndexModel
+@using System.Text.Json
+@{
+    var layers = Model.Comparison;
+    var metrics = layers.FirstOrDefault()?.Metrics;
+    var repositoryRows = layers.SelectMany(layer => layer.Metrics.Repositories.Select(row => (layer.Layer, Row: row)))
+        .GroupBy(entry => entry.Row.Repository.Id, StringComparer.OrdinalIgnoreCase)
+        .OrderBy(group => group.First().Row.Repository.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    var selected = Model.Repositories.Where(repo => Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
+    var repositorySummary = selected.Length switch
+    {
+        0 => "Todos os repositórios",
+        1 => selected[0].Name,
+        _ => $"{selected.Length} repositórios selecionados"
+    };
+    var ranking = layers.SelectMany(layer => layer.Metrics.ActivityRanking.Select(row =>
+        new { Name = Model.Comparing ? $"{row.Repository.Name} · {layer.Layer}" : row.Repository.Name, row.Values.Pushes, Layer = layer.Layer.ToString() }))
+        .OrderByDescending(row => row.Pushes).Take(8).ToArray();
+    var chartData = metrics is null ? null : JsonSerializer.Serialize(new
+    {
+        trend = metrics.Trend.Select(x => new { x.Label, x.Values }),
+        layers = layers.Select(layer => new { Name = layer.Layer.ToString(), Trend = layer.Metrics.Trend.Select(point => point.Values) }),
+        rank = ranking,
+        goals = Model.Goals,
+        approvers = Model.Delivery?.Approvers,
+        productionAvailable = Model.ProductionAvailable
+    }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+<main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow"><span></span> OBSERVABILIDADE DE ENGENHARIA</p>
+        <h1 id="page-title">Métricas de engenharia</h1>
+        <p>Acompanhe pull requests, atividade dos repositórios, builds e deploys do Azure DevOps.</p>
+    </section>
+
+    <div class="analysis-toolbar">
+    <section class="panel filters" id="filtros" aria-labelledby="filters-title">
+        <div class="filters-heading">
+            <span class="filter-icon"><svg class="icon"><use href="#icon-filter"/></svg></span>
+            <h2 id="filters-title">Filtros</h2>
+        </div>
+        <form method="get" class="filter-form">
+            <label>Data inicial <input type="date" name="Inicio" required min="1900-01-01" max="@IndexModel.InputDate(Model.Today)" value="@Model.Inicio" /></label>
+            <label>Data final <input type="date" name="Fim" required min="1900-01-01" max="@IndexModel.InputDate(Model.Today)" value="@Model.Fim" /></label>
+            <label>Agrupar por
+                <select name="Agrupamento">
+                    <option value="dia" selected="@(Model.Agrupamento == "dia")">Dia</option>
+                    <option value="semana" selected="@(Model.Agrupamento == "semana")">Semana</option>
+                    <option value="mes" selected="@(Model.Agrupamento == "mes")">Mês</option>
+                </select>
+            </label>
+            <div class="repository-filter">
+                <span id="repo-filter-label">Repositórios</span>
+                <details id="repo-picker">
+                    <summary aria-describedby="repo-filter-label"><span id="repo-summary">@repositorySummary</span></summary>
+                    <div class="repo-menu">
+                        <input type="search" id="repo-search" aria-label="Buscar repositório" placeholder="Digite para buscar…" autocomplete="off" />
+                        <div id="repo-options" role="group" aria-labelledby="repo-filter-label">
+                            @foreach (var id in Model.Repositorio.Where(id => Model.Repositories.Count == 0))
+                            {
+                                <input type="hidden" name="Repositorio" value="@id" />
+                            }
+                            @foreach (var repo in Model.Repositories)
+                            {
+                                <label class="repo-option">
+                                    <input type="checkbox" name="Repositorio" value="@repo.Id" checked="@Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)" />
+                                    <span>@repo.Name</span>
+                                </label>
+                            }
+                        </div>
+                        <p id="repo-empty" role="status" hidden>Nenhum repositório encontrado.</p>
+                        <div class="repo-menu-footer"><span>Sem seleção = todos</span><button id="repo-clear" type="button">Limpar seleção</button></div>
+                    </div>
+                </details>
+            </div>
+            <fieldset class="layer-filter">
+                <legend>Camada</legend>
+                <div class="layer-segments">
+                    <label><input type="radio" name="Camada" value="" checked="@Model.Comparing" /><span>Todas</span></label>
+                    @foreach (var layer in Enum.GetValues<MetricLayer>())
+                    {
+                        <label><input type="radio" name="Camada" value="@layer" checked="@(Model.Camada == layer.ToString())" /><span>@layer</span></label>
+                    }
+                </div>
+            </fieldset>
+            <button type="submit">Aplicar filtros <span aria-hidden="true">→</span></button>
+        </form>
+    </section>
+    @if (metrics is not null)
+    {
+        <nav class="section-nav" aria-label="Seções do dashboard">
+            <a href="#visao-geral">Visão geral</a>
+            <a href="#dora">DORA</a>
+            <a href="#tendencias">Tendências</a>
+            @if (Model.Delivery is null)
+            {
+                <a href="#entregas">Entregas e fluxo de PR</a>
+            }
+            else
+            {
+                <a href="#entregas">Entregas</a>
+                <a href="#metas-pr">Fluxo de PR</a>
+            }
+            <a href="#repositorios">Repositórios</a>
+        </nav>
+    }
+    </div>
+
+    @if (Model.Error is { } error)
+    {
+        <p class="notice error" role="alert">@error</p>
+    }
+    else if (Model.Loading)
+    {
+        <div class="snapshot-placeholders" aria-hidden="true">
+            <section class="panel">Visão geral</section><section class="panel">DORA</section>
+            <section class="panel">Tendências</section><section class="panel">Repositórios</section>
+        </div>
+    }
+    else if (metrics is null)
+    {
+        <p class="notice" role="status">Nenhum repositório ou deploy corresponde aos filtros selecionados.</p>
+    }
+
+    @if (metrics is not null)
+    {
+        <section class="overview analysis-section" id="visao-geral" aria-labelledby="overview-title">
+            <div class="section-heading">
+                <div><h2 id="overview-title">Visão geral</h2><p>Totais e médias separados por camada no período selecionado.@(Model.Comparing ? " Um PR de monorepo pode aparecer em mais de uma camada." : "")</p></div>
+            </div>
+            <div class="layer-grid @(layers.Count > 1 ? "compare-layers" : "")">
+                @foreach (var layer in layers)
+                {
+                    <section class="layer-block" data-layer="@layer.Layer">
+                        <div class="layer-heading">
+                            <h3 class="layer-badge" data-layer="@layer.Layer">@layer.Layer</h3>
+                            <span>@IndexModel.Count(layer.Metrics.Repositories.Count) @(layer.Metrics.Repositories.Count == 1 ? "repositório" : "repositórios")</span>
+                        </div>
+                        <partial name="_OverviewCards" model="(layer.Metrics.Totals, Model.ProductionAvailable)" />
+                        @if (layer.Metrics.Totals.MeasuredPullRequests < layer.Metrics.Totals.Opened)
+                        {
+                            <p class="layer-note">Linhas alteradas: @IndexModel.Count(layer.Metrics.Totals.MeasuredPullRequests) de @IndexModel.Count(layer.Metrics.Totals.Opened) PRs puderam ser medidos.</p>
+                        }
+                    </section>
+                }
+            </div>
+
+            @if (Model.Notice is { } notice)
+            {
+                <p class="notice" role="status">@notice</p>
+            }
+        </section>
+
+        <section class="overview analysis-section" id="dora" aria-labelledby="dora-title">
+            <div class="section-heading">
+                <div><h2 id="dora-title">DORA</h2><p>Velocidade e estabilidade das entregas em produção. As faixas são referências do preview.</p></div>
+            </div>
+            <div class="layer-grid @(layers.Count > 1 ? "compare-layers" : "")">
+                @foreach (var layer in layers)
+                {
+                    <section class="layer-block" data-layer="@layer.Layer">
+                        <div class="layer-heading"><h3 class="layer-badge" data-layer="@layer.Layer">@layer.Layer</h3></div>
+                        <partial name="_DoraMetrics" model="layer.Metrics" />
+                    </section>
+                }
+            </div>
+        </section>
+
+        <section class="charts analysis-section" id="tendencias" aria-label="Gráficos">
+            <article class="panel chart-panel">
+                <div class="chart-heading">
+                    <div><h2>Tendência no período</h2><p>Evolução das métricas ao longo do tempo.</p></div>
+                    <select id="trend-metric" aria-label="Métrica da tendência">
+                        <optgroup label="Fluxo de PR">
+                        <option value="opened">PRs abertos</option>
+                        <option value="completed">PRs completados</option>
+                        <option value="averageOpenHours">Tempo médio em aberto</option>
+                        <option value="averageLinesChanged">Média de linhas alteradas por PR</option>
+                        <option value="averagePickupHours">PR Pickup Time · média</option>
+                        </optgroup>
+                        <optgroup label="Builds e atividade">
+                        <option value="pushes">Pushes</option>
+                        <option value="averageBuildMinutes">Duração média de build</option>
+                        </optgroup>
+                        <optgroup label="Produção e DORA">
+                        <option value="deployments" disabled="@(!Model.ProductionAvailable)">Deploys em PRD</option>
+                        <option value="medianLeadTimeHours" disabled="@(!Model.ProductionAvailable)">Lead time DORA · mediana</option>
+                        <option value="averageLeadTimeHours" disabled="@(!Model.ProductionAvailable)">Lead time DORA · média</option>
+                        <option value="deploymentsPerDay" disabled="@(!Model.ProductionAvailable)">Frequência de deploy · por dia</option>
+                        <option value="changeFailureRate" disabled="@(!Model.ProductionAvailable)">Taxa de falha de mudanças</option>
+                        <option value="recoveryHours" disabled="@(!Model.ProductionAvailable)">Tempo de recuperação (MTTR)</option>
+                        </optgroup>
+                    </select>
+                </div>
+                <div class="chart-canvas" id="trend-region"><canvas id="trend-chart" role="img" aria-label="Tendência de PRs abertos"></canvas></div>
+            </article>
+            <article class="panel chart-panel">
+                <div class="chart-heading">
+                    <div><h2>Repositórios mais alterados</h2><p>Ranking por quantidade de pushes no período.</p></div>
+                </div>
+                @if (ranking.Length == 0)
+                {
+                    <p class="chart-empty">Nenhum push no período selecionado.</p>
+                }
+                else
+                {
+                    <div class="chart-canvas" id="ranking-region"><canvas id="ranking-chart" role="img" aria-label="Ranking dos repositórios por quantidade de pushes"></canvas></div>
+                }
+            </article>
+        </section>
+
+        @if (Model.Delivery is not { } delivery)
+        {
+            <section class="panel layer-detail-prompt analysis-section" id="entregas">
+                <div class="section-heading">
+                    <div><h2>Entregas e fluxo de PR</h2><p>Escolha Frontend ou Backend no filtro Camada para abrir entregas, metas, aprovadores e PRs antigos sem misturar camadas.</p></div>
+                    <a class="section-shortcut" href="#filtros">Escolher camada ↑</a>
+                </div>
+            </section>
+        }
+        else
+        {
+            <partial name="_DeliveryActivity" model="(delivery, Model.Repositories)" />
+
+        <section class="flow-section analysis-section" id="metas-pr" aria-labelledby="flow-title">
+            <div class="section-heading">
+                <div>
+                    <h2 id="flow-title">Fluxo de PR</h2>
+                    <p>Acompanhe as metas dos PRs mesclados e os que continuam abertos.</p>
+                </div>
+                <a class="section-shortcut" href="#prs-antigos">Ver PRs antigos ↓</a>
+            </div>
+            <partial name="_PullRequestGoals" model="(Model.Goals, metrics.Totals.AveragePickupHours)" />
+            <article class="panel chart-panel">
+                <div class="chart-heading"><div><h2>Aprovadores de pull requests</h2><p>PRs completados por pessoa com voto de aprovação registrado.</p></div></div>
+                @if (Model.Delivery?.Approvers.Count > 0)
+                {
+                    <div class="approver-scroll" tabindex="0" role="region" aria-label="Ranking de aprovadores">
+                        <div class="chart-canvas" id="approver-region" style="height: @(Math.Max(160, Model.Delivery.Approvers.Count * 30 + 35))px"><canvas id="approver-chart" role="img" aria-label="Aprovações por pessoa nos PRs completados"></canvas></div>
+                    </div>
+                }
+                else
+                {
+                    <p class="chart-empty">Nenhum voto de aprovação encontrado nos PRs completados no período.</p>
+                }
+            </article>
+            <partial name="_StalePullRequests" model="(Model.StaleRequests, Model.StaleDays)" />
+        </section>
+        }
+
+        <section class="panel repository-panel analysis-section" id="repositorios" aria-labelledby="repository-title">
+            <div class="section-heading">
+                <div><h2 id="repository-title">Por repositório</h2><p>Frontend e Backend em linhas separadas. Deslize para ver todas as métricas.</p></div>
+            </div>
+            @if (repositoryRows.Length == 0)
+            {
+                <p class="table-empty">Nenhum repositório disponível.</p>
+            }
+            else
+            {
+                <div class="table-scroll" tabindex="0" role="region" aria-label="Tabela de métricas por repositório">
+                    <table class="repository-comparison">
+                        <thead><tr>
+                            <th scope="col">Repositório</th><th scope="col">PRs abertos</th><th scope="col">PRs completados</th>
+                            <th scope="col">Tempo em aberto</th><th scope="col">Média de linhas por PR</th><th scope="col">Duração de build</th><th scope="col">Pushes</th><th scope="col">Deploys em PRD</th>
+                            <th scope="col">Lead time DORA (mediana)</th><th scope="col">Deploys/dia</th>
+                            <th scope="col">Taxa de falha</th><th scope="col">MTTR</th><th scope="col">PR Pickup Time</th>
+                        </tr></thead>
+                        @foreach (var repository in repositoryRows)
+                        {
+                            <tbody>
+                            @foreach (var entry in repository)
+                            {
+                                <tr>
+                                    <th scope="row">
+                                        <span class="repository-layer-name"><svg class="icon"><use href="#icon-repo"/></svg> @entry.Row.Repository.Name</span>
+                                        <span class="layer-badge" data-layer="@entry.Layer">@entry.Layer</span>
+                                    </th>
+                                    <partial name="_RepositoryMetricCells" model="(entry.Row.Values, Model.ProductionAvailable)" />
+                                </tr>
+                            }
+                            </tbody>
+                        }
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</main>
+@if (chartData is not null)
+{
+    <script id="chart-data" type="application/json">@Html.Raw(chartData)</script>
+}

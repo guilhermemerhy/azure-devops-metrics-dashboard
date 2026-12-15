@@ -1,13 +1,15 @@
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Dashboard.FeatureFlags;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace Dashboard.Metrics;
 
-public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptions> options, IMemoryCache? cache = null) : IMetricsSource
+public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDevOpsOptions> options,
+    IMemoryCache? cache = null, IOptions<FeatureFlagsOptions>? flagOptions = null) : IMetricsSource
 {
     private const int PageSize = 100;
     private readonly AzureDevOpsOptions _settings = options.Value;
@@ -39,10 +41,68 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         return result;
     }
 
+    private async Task<T> CacheImmutable<T>(object key, Func<Task<T>> load, Func<T, bool> usable)
+    {
+        if (cache is not null && cache.TryGetValue<T>(key, out var existing))
+            return existing!;
+        var result = await load();
+        if (usable(result))
+            cache?.Set(key, result);
+        return result;
+    }
+
     private ParallelOptions Parallelism(CancellationToken token) =>
         new() { MaxDegreeOfParallelism = _settings.MaxConcurrency, CancellationToken = token };
 
-    private async Task<SourceData> LoadUncachedAsync(MetricsQuery query, CancellationToken cancellationToken)
+    public Task<SourceData> CollectAsync(MetricsQuery query, Action<SourceData> publishBasic, CancellationToken token) =>
+        LoadUncachedAsync(query, token, publishBasic);
+
+    private async Task<List<T>> ReadIncremental<T, TKey>(object key, DateTimeOffset start,
+        Func<DateTimeOffset, Task<List<T>>> load, Func<T, TKey> identity) where TKey : notnull
+    {
+        var watermark = IncrementalStart(start);
+        var previous = cache?.Get<IncrementalBatch<T>>(key);
+        var rows = await load(previous?.Watermark ?? start);
+        var merged = MergeIncremental(previous?.Rows ?? [], rows, identity);
+        cache?.Set(key, new IncrementalBatch<T>(watermark, merged), TimeSpan.FromHours(2));
+        return merged;
+    }
+
+    internal static List<T> MergeIncremental<T, TKey>(IEnumerable<T> previous, IEnumerable<T> changes,
+        Func<T, TKey> identity) where TKey : notnull
+    {
+        var result = new Dictionary<TKey, T>();
+        foreach (var row in previous.Concat(changes))
+            result[identity(row)] = row;
+        return result.Values.ToList();
+    }
+
+    private sealed record IncrementalBatch<T>(DateTimeOffset Watermark, List<T> Rows);
+
+    private static DateTimeOffset IncrementalStart(DateTimeOffset start)
+    {
+        var overlap = DateTimeOffset.UtcNow.AddMinutes(-10);
+        return overlap > start ? overlap : start;
+    }
+
+    private async Task<List<T>> ReadWeekly<T, TKey>(string kind, string scope, MetricsQuery query,
+        Func<DateTimeOffset, DateTimeOffset, Task<List<T>>> load, Func<T, TKey> identity, Func<T, DateTimeOffset?> date)
+        where TKey : notnull
+    {
+        var result = new List<T>();
+        for (var week = MetricsCalculator.Bucket(query.From, Granularity.Week); week <= query.To; week = week.AddDays(7))
+        {
+            var start = new DateTimeOffset(week.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var end = start.AddDays(7);
+            var rows = await ReadIncremental((kind, scope, week), start,
+                from => from < end ? load(from, end) : Task.FromResult(new List<T>()), identity);
+            result.AddRange(rows.Where(row => date(row) is { } at && at >= start && at < end && query.Contains(at)));
+        }
+        return result;
+    }
+
+    private async Task<SourceData> LoadUncachedAsync(MetricsQuery query, CancellationToken cancellationToken,
+        Action<SourceData>? publishBasic = null)
     {
         var catalog = await LoadRepositoryCatalog(cancellationToken);
         var repositories = ActiveRepositories(catalog);
@@ -55,28 +115,27 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         var from = FormatTime(query.Start);
         var to = FormatTime(query.End);
 
-        var created = LoadPullRequests("created");
-        var closed = LoadPullRequests("closed");
+        var pullRequests = publishBasic is null ? LoadInitialPullRequests() : LoadIncrementalPullRequests();
         var pushes = LoadPushes();
-        var builds = LoadBuilds(from, to, singleRepositoryId, cancellationToken);
-        var releases = LoadClassicAttempts(query, cancellationToken);
+        var builds = publishBasic is null ? LoadBuilds(from, to, singleRepositoryId, cancellationToken)
+            : ReadWeekly("incremental-builds", $"{OrganizationUrl}/{_settings.Project}", query,
+                (start, end) => LoadBuilds(FormatTime(start), FormatTime(end), null, cancellationToken),
+                build => build.Id, build => build.FinishTime);
+        var releases = LoadClassicAttempts(query, cancellationToken, publishBasic is not null);
 
-        async Task<PullRequest[]> MeasurePullRequests()
+        async Task<MeasuredPull[]> MeasurePullRequests()
         {
-            await Task.WhenAll(created, closed);
-            var pullRequests = closed.Result.Concat(created.Result).DistinctBy(p => (p.Repository.Id, p.PullRequestId))
+            var eligible = (await pullRequests)
                 .Where(p => !SameId(p.Status, "abandoned") && repositoryIds.Contains(p.Repository.Id)).ToArray();
-            return await TranslatePullRequests(pullRequests, query, cancellationToken);
+            return await ReadPullChanges(eligible, query, cancellationToken);
         }
         var measured = MeasurePullRequests();
         await Task.WhenAll(builds, releases, pushes, measured);
         var deployments = (await MapClassicAttempts(releases.Result, builds.Result, inactiveIds, cancellationToken))
             .Select(d => d with { Layer = MetricLayers.ForDeploy(d.Details) }).ToArray();
-        var prsWithLeadTimes = await DoraLeadTime.MeasureAsync(measured.Result, deployments, query,
-            BuildContainsCommit, cancellationToken, _settings.MaxConcurrency);
-        return new SourceData(
+        var basic = new SourceData(
             repositories,
-            prsWithLeadTimes,
+            measured.Result.SelectMany(pull => pull.Layers.Select(layer => pull.Basic with { Layer = layer })).ToArray(),
             pushes.Result,
             builds.Result.Where(b => b.Repository is { Type: "TfsGit" } r && repositoryIds.Contains(r.Id)
                 && b.StartTime.HasValue && b.FinishTime.HasValue)
@@ -84,14 +143,80 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
                     MetricLayers.ForBuild(b.Definition?.Name))).ToArray(),
             deployments,
             releases.Result.Length > 0);
-
-        Task<List<PullRequestDto>> LoadPullRequests(string timeType)
+        publishBasic?.Invoke(basic);
+        var leadTimes = DoraLeadTime.MeasureAsync(basic.PullRequests, deployments, query,
+            BuildContainsCommit, cancellationToken, _settings.MaxConcurrency);
+        var lines = MeasurePullLines(measured.Result, cancellationToken);
+        var reviews = MeasurePullReviews(measured.Result, cancellationToken);
+        var remaining = new List<Task> { leadTimes, lines, reviews };
+        var all = Task.WhenAll(remaining);
+        while (remaining.Count != 0)
         {
+            await Task.WhenAny(remaining);
+            remaining.RemoveAll(task => task.IsCompleted);
+            if (remaining.Count != 0 && publishBasic is not null)
+                publishBasic(Combine());
+        }
+        await all;
+        return Combine();
+
+        SourceData Combine()
+        {
+            var lineResults = lines.IsCompletedSuccessfully ? lines.Result : null;
+            var reviewResults = reviews.IsCompletedSuccessfully ? reviews.Result : null;
+            var leadResults = leadTimes.IsCompletedSuccessfully ? leadTimes.Result : null;
+            return basic with
+            {
+                PullRequests = basic.PullRequests.Select((pr, index) => pr with
+                {
+                    LinesChanged = lineResults?[index], ReviewHours = reviewResults?[index]?.Review,
+                    PickupHours = reviewResults?[index]?.Pickup, LeadTimeHours = leadResults?[index].LeadTimeHours
+                }).ToArray()
+            };
+        }
+
+        static (string, int) PullIdentity(PullRequestDto pr) => (pr.Repository.Id.ToUpperInvariant(), pr.PullRequestId);
+
+        async Task<List<PullRequestDto>> LoadInitialPullRequests()
+        {
+            var created = LoadPullRequests("created", "all", query.Start);
+            var closed = LoadPullRequests("closed", "completed", query.Start);
+            await Task.WhenAll(created, closed);
+            return MergeIncremental(created.Result, closed.Result, PullIdentity);
+        }
+
+        async Task<List<PullRequestDto>> LoadIncrementalPullRequests()
+        {
+            var key = ("incremental-prs", OrganizationUrl, _settings.Project, query.From, query.To);
+            var watermark = IncrementalStart(query.Start);
+            List<PullRequestDto> rows;
+            if (cache?.Get<IncrementalBatch<PullRequestDto>>(key) is not { } previous)
+                rows = await LoadInitialPullRequests();
+            else
+            {
+                var active = LoadPullRequests("created", "active", query.Start);
+                var created = LoadPullRequests("created", "all", previous.Watermark);
+                // Include merges since the watermark even for historical windows: a PR created in
+                // the requested period may have been completed after that period.
+                var closed = LoadPullRequests("closed", "completed", previous.Watermark, upperBound: false);
+                await Task.WhenAll(active, created, closed);
+                rows = MergeIncremental(previous.Rows.Where(pr => SameId(pr.Status, "completed")),
+                    active.Result.Concat(created.Result).Concat(closed.Result.Where(pr =>
+                        query.Contains(pr.CreationDate) || pr.ClosedDate is { } date && query.Contains(date))), PullIdentity);
+            }
+            cache?.Set(key, new IncrementalBatch<PullRequestDto>(watermark, rows), TimeSpan.FromHours(2));
+            return rows;
+        }
+
+        Task<List<PullRequestDto>> LoadPullRequests(string timeType, string status, DateTimeOffset start, bool upperBound = true)
+        {
+            if (upperBound && start >= query.End)
+                return Task.FromResult(new List<PullRequestDto>());
             var parameters = new Dictionary<string, string?>
             {
-                ["searchCriteria.status"] = timeType == "closed" ? "completed" : "all",
-                ["searchCriteria.minTime"] = from,
-                ["searchCriteria.maxTime"] = to,
+                ["searchCriteria.status"] = status,
+                ["searchCriteria.minTime"] = FormatTime(start),
+                ["searchCriteria.maxTime"] = upperBound ? to : null,
                 ["searchCriteria.queryTimeRangeType"] = timeType
             };
             if (singleRepositoryId is not null)
@@ -107,8 +232,12 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
                 async (index, token) =>
                 {
                     var repo = selected[index];
-                    var result = await ReadPages<PushDto>($"git/repositories/{Uri.EscapeDataString(repo.Id)}/pushes",
-                        new() { ["searchCriteria.fromDate"] = from, ["searchCriteria.toDate"] = to }, PageKind.Offset, token);
+                    Task<List<PushDto>> Fetch(DateTimeOffset start, DateTimeOffset end) =>
+                        ReadPages<PushDto>($"git/repositories/{Uri.EscapeDataString(repo.Id)}/pushes",
+                            new() { ["searchCriteria.fromDate"] = FormatTime(start), ["searchCriteria.toDate"] = FormatTime(end) }, PageKind.Offset, token);
+                    var result = publishBasic is null ? await Fetch(query.Start, query.End)
+                        : await ReadWeekly("incremental-pushes", $"{OrganizationUrl}/{repo.Id}", query,
+                            Fetch, push => push.PushId, push => push.Date);
                     items[index] = result.DistinctBy(p => p.PushId).Select(p => new Push(repo.Id, p.Date)).ToArray();
                 });
             return items.SelectMany(p => p).ToArray();

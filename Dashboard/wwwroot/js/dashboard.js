@@ -1,4 +1,5 @@
-(() => {
+function dashboardRender() {
+    if (!document.getElementById("chart-data")) return;
     const data = JSON.parse(document.getElementById("chart-data").textContent);
     const selector = document.getElementById("trend-metric");
     if (!window.Chart) {
@@ -139,4 +140,6 @@
             }
         });
     }
-})();
+}
+document.addEventListener("snapshot:render", dashboardRender);
+dashboardRender();

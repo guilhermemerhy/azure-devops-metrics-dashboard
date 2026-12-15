@@ -19,5 +19,3 @@
     <div class="chart-canvas" id="flag-debt-region"><canvas id="flag-debt-chart" role="img" aria-label="Flags criadas, removidas e saldo acumulado por semana"></canvas></div>
 </article>
 <script type="application/json" id="flag-debt-data">@Html.Raw(JsonSerializer.Serialize(Model.Trend, new JsonSerializerOptions(JsonSerializerDefaults.Web)))</script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@@4.4.9/dist/chart.umd.min.js" integrity="sha384-b0GXujLkk9eYYSmcSfoyZbfyElGAQnDyY0skCHSG6w3JgTMFnz11ggrTAr7seu9f" crossorigin="anonymous" defer></script>
-<script src="~/js/flag-debt.js" asp-append-version="true" defer></script>

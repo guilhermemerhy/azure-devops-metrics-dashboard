@@ -7,13 +7,16 @@ public sealed partial class AzureDevOpsClient
 {
     private string ReleaseScope => $"https://vsrm.dev.azure.com/{Uri.EscapeDataString(_settings.Organization.Trim())}/{Uri.EscapeDataString(_settings.Project.Trim())}";
 
-    private async Task<ClassicOutcome[]> LoadClassicAttempts(MetricsQuery query, CancellationToken token)
+    private async Task<ClassicOutcome[]> LoadClassicAttempts(MetricsQuery query, CancellationToken token, bool incremental = false)
     {
-        var records = await ReadPages<ClassicAttempt>("release/deployments", new()
+        Task<List<ClassicAttempt>> Fetch(DateTimeOffset start) => ReadPages<ClassicAttempt>("release/deployments", new()
         {
-            ["minModifiedTime"] = FormatTime(query.Start),
+            ["minModifiedTime"] = FormatTime(start),
             ["latestAttemptsOnly"] = "false"
         }, PageKind.Token, token, ReleaseScope);
+        var records = incremental
+            ? await ReadIncremental(("incremental-attempts", ReleaseScope, query.From, query.To), query.Start, Fetch, attempt => attempt.Id)
+            : await Fetch(query.Start);
 
         return records.Where(record => _settings.ProductionEnvironments.Any(name => SameId(name.Trim(), record.ReleaseEnvironment?.Name)))
             .Select(record => record.GetOutcome()).OfType<ClassicOutcome>()

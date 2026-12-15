@@ -4,6 +4,7 @@ using System.Text.Json;
 using Dashboard.FeatureFlags;
 using Dashboard.Metrics;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -127,12 +128,43 @@ public sealed class AzureDevOpsClientTests
     }
 
     [Fact]
+    public async Task ReusesCompletedPrDetailsAndCommitComparisonAcrossDateWindows()
+    {
+        using var handler = new AzureFixture();
+        using var http = new HttpClient(handler);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
+        }), cache);
+        var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string> { "api" });
+        var first = await source.LoadAsync(query, CancellationToken.None);
+        var second = await source.LoadAsync(query with { To = query.To.AddDays(1) }, CancellationToken.None);
+        Assert.Equal(Assert.Single(first.PullRequests, pr => pr.IsCompleted),
+            Assert.Single(second.PullRequests, pr => pr.IsCompleted), new CompletedMetricsComparer());
+        Assert.Single(handler.Paths, path => path.Contains("/pullRequests/7/iterations?"));
+        Assert.Single(handler.Paths, path => path.Contains("/pullRequests/7/threads?"));
+        Assert.Single(handler.Paths, path => path.Contains("/diffs/commits?"));
+    }
+
+    private sealed class CompletedMetricsComparer : IEqualityComparer<PullRequest>
+    {
+        public bool Equals(PullRequest? x, PullRequest? y) =>
+            (x?.LinesChanged, x?.ReviewHours, x?.PickupHours, x?.LeadTimeHours) ==
+            (y?.LinesChanged, y?.ReviewHours, y?.PickupHours, y?.LeadTimeHours);
+
+        public int GetHashCode(PullRequest pr) => HashCode.Combine(pr.LinesChanged, pr.ReviewHours, pr.PickupHours, pr.LeadTimeHours);
+    }
+
+    [Fact]
     public async Task LoadsDemandAndParentThroughWiqlAndBatch()
     {
         using var handler = new AzureFixture();
         using var http = new HttpClient(handler);
         http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
-        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions { Organization = "org", Project = "Meu Projeto" }));
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions { Organization = "org", Project = "Meu Projeto" }), cache);
 
         var items = await source.LoadReviewItemsAsync("Demand", CancellationToken.None);
         var options = new FeatureFlagsOptions { ClosedStates = ["Closed"] };
@@ -148,6 +180,9 @@ public sealed class AzureDevOpsClientTests
         var withoutParent = Assert.Single(FeatureFlagReview.SelectOpenWithoutParent(items.Demands, options));
         Assert.Equal(6, withoutParent.Id);
         Assert.Null(withoutParent.AssignedTo);
+        var afterRefresh = await source.LoadReviewItemsAsync("Demand", CancellationToken.None);
+        Assert.Equal(52, Assert.Single(afterRefresh.Parents).Id);
+        Assert.Equal(3, handler.Paths.Count(path => path.Contains("wit/workitemsbatch")));
     }
 
     [Theory]

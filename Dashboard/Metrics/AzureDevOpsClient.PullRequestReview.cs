@@ -8,14 +8,14 @@ namespace Dashboard.Metrics;
 
 public sealed partial class AzureDevOpsClient
 {
-    private async Task<(double? Review, double? Pickup)> GetReviewTimes(PullRequestDto pr, CancellationToken token)
+    private async Task<(double? Review, double? Pickup)?> GetReviewTimes(PullRequestDto pr, CancellationToken token)
     {
         if (pr.ClosedDate is not { } mergedAt || string.IsNullOrWhiteSpace(pr.CreatedBy?.Id))
-            return default;
+            return (null, null);
         var path = $"git/repositories/{Uri.EscapeDataString(pr.Repository.Id)}/pullRequests/{pr.PullRequestId}/threads";
         using var response = await http.GetAsync(ApiUrl(path, []), token);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
-            return default;
+            return null;
         response.EnsureSuccessStatusCode();
         var threads = (await response.Content.ReadFromJsonAsync<Envelope<ReviewThreadDto>>(cancellationToken: token))?.Value ?? [];
         var activities = new List<DateTimeOffset>();

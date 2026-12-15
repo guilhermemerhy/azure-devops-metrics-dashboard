@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dashboard.FeatureFlags;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Dashboard.Metrics;
 
@@ -35,9 +36,31 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         }
 
         var knownIds = demands.Select(item => item.Id).ToHashSet();
-        var parents = demands.Select(item => item.ParentId).OfType<int>()
+        var rules = flagOptions?.Value ?? new FeatureFlagsOptions { WorkItemType = workItemType };
+        var closed = FeatureFlagReview.ClosedDemandStates(rules);
+        var parents = demands.Where(item => !string.IsNullOrWhiteSpace(item.State) && !closed.Contains(item.State.Trim()))
+            .Select(item => item.ParentId).OfType<int>()
             .Where(id => !knownIds.Contains(id)).Distinct();
-        return new(demands, await ReadWorkItems(parents, cancellationToken));
+        var parentItems = new System.Collections.Concurrent.ConcurrentBag<FlagWorkItem>();
+        object ParentKey(int id) => ("flag-parent", OrganizationUrl, id);
+        var missing = new List<int>();
+        foreach (var id in parents)
+        {
+            if (cache is not null && cache.TryGetValue<FlagWorkItem>(ParentKey(id), out var cached) && cached is not null)
+                parentItems.Add(cached);
+            else
+                missing.Add(id);
+        }
+        await Parallel.ForEachAsync(missing.Chunk(WorkItemBatchSize), Parallelism(cancellationToken), async (batch, token) =>
+        {
+            foreach (var parent in await ReadWorkItems(batch, token))
+            {
+                if (_settings.CacheMinutes > 0)
+                    cache?.Set(ParentKey(parent.Id), parent, TimeSpan.FromMinutes(_settings.CacheMinutes));
+                parentItems.Add(parent);
+            }
+        });
+        return new(demands, parentItems.ToArray());
     }
 
     private async Task<List<FlagWorkItem>> ReadWorkItems(IEnumerable<int> ids, CancellationToken cancellationToken)

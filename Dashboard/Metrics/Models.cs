@@ -51,6 +51,7 @@ public sealed class AzureDevOpsOptions
     public string[] ProductionEnvironments { get; set; } = [];
     public string[] RemediationBranchPrefixes { get; set; } = [];
     public int CacheMinutes { get; set; } = 5;
-    public int MaxConcurrency { get; set; } = 4;
+    public int MaxConcurrency { get; set; } = 8;
+    public int RefreshMinutes { get; set; } = 5;
     public string[] FrontendFolders { get; set; } = ["Angular"];
 }

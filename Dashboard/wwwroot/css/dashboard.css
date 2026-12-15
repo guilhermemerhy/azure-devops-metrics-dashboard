@@ -89,6 +89,9 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .compare-layers .layer-block .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .compare-layers .layer-block .dora-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .layer-detail-prompt { margin-top: 20px; padding: 14px; }
+.snapshot-status { color: var(--muted); font-size: 12px; padding-top: 12px; }
+.snapshot-placeholders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); margin-block: 20px; }
+.snapshot-placeholders .panel { padding: 16px; min-height: 110px; color: var(--muted); }
 .layer-detail-prompt .section-heading { margin-bottom: 0; flex-wrap: wrap; }
 .overview { margin: 22px 0 15px; }
 .section-heading, .chart-heading { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-bottom: 11px; }

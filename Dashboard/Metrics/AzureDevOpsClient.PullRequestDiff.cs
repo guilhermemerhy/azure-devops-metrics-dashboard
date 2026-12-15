@@ -11,29 +11,70 @@ public sealed partial class AzureDevOpsClient
     private const int MaxBlobBytes = 1024 * 1024;
     private const int MaxChangedFiles = 500;
 
-    private async Task<PullRequest[]> TranslatePullRequests(PullRequestDto[] pulls, MetricsQuery query, CancellationToken token)
+    private async Task<MeasuredPull[]> ReadPullChanges(PullRequestDto[] pulls, MetricsQuery query, CancellationToken token)
     {
-        var results = new PullRequest[pulls.Length][];
+        var results = new MeasuredPull[pulls.Length];
         await Parallel.ForEachAsync(Enumerable.Range(0, pulls.Length),
             Parallelism(token), async (index, ct) =>
             {
                 var pr = pulls[index];
                 var mergedInPeriod = SameId(pr.Status, "completed") && pr.ClosedDate is { } closed && query.Contains(closed);
+                var immutable = SameId(pr.Status, "completed") && pr.LastMergeCommit?.CommitId is { Length: > 0 };
                 var changes = (query.Contains(pr.CreationDate) || mergedInPeriod) && pr.SupportsIterations != false
-                    ? await GetChangedLines(pr, ct)
-                    : [];
-                var (review, pickup) = mergedInPeriod ? await GetReviewTimes(pr, ct) : default;
-                var translated = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status,
+                    ? immutable ? await CacheImmutable(PullKey("paths", pr), () => GetChanges(pr, ct), result => result is not null)
+                        : await GetChanges(pr, ct)
+                    : null;
+                var basic = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status,
                     null,
-                    pr.TargetRefName, pr.LastMergeCommit?.CommitId, ReviewHours: review, PickupHours: pickup,
+                    pr.TargetRefName, pr.LastMergeCommit?.CommitId,
                     OpenDetails: SameId(pr.Status, "active") ? GetOpenPullRequestDetails(pr) : null,
                     CompletedDetails: mergedInPeriod ? GetCompletedPullRequestDetails(pr) : null);
-                results[index] = changes.Count == 0
-                    ? [translated with { Layer = MetricLayer.Backend }]
-                    : changes.Select(change => translated with { Layer = change.Key, LinesChanged = change.Value }).ToArray();
+                var layers = changes?.Select(change => LayerFor(change)).Distinct().ToArray();
+                results[index] = new(pr, basic, changes, layers is { Length: > 0 } ? layers : [MetricLayer.Backend],
+                    immutable, mergedInPeriod);
             });
+        return results;
+    }
+
+    private async Task<int?[]> MeasurePullLines(MeasuredPull[] pulls, CancellationToken token)
+    {
+        var results = new int?[pulls.Length][];
+        await Parallel.ForEachAsync(Enumerable.Range(0, pulls.Length), Parallelism(token), async (index, ct) =>
+        {
+            var pull = pulls[index];
+            var pr = pull.Dto;
+            var lines = pull.Changes is not { } changes ? null
+                : pull.Immutable ? await CacheImmutable(PullKey("lines", pr), () => MeasureChanges(pr, changes, ct),
+                    result => result.Values.All(lines => lines.HasValue))
+                : await MeasureChanges(pr, changes, ct);
+            results[index] = pull.Layers.Select(layer => lines?.GetValueOrDefault(layer)).ToArray();
+        });
         return results.SelectMany(result => result).ToArray();
     }
+
+    private async Task<(double? Review, double? Pickup)?[]> MeasurePullReviews(MeasuredPull[] pulls, CancellationToken token)
+    {
+        var results = new (double? Review, double? Pickup)?[pulls.Length][];
+        await Parallel.ForEachAsync(Enumerable.Range(0, pulls.Length), Parallelism(token), async (index, ct) =>
+        {
+            var pull = pulls[index];
+            var pr = pull.Dto;
+            var reviewTimes = !pull.MergedInPeriod ? null
+                : pull.Immutable ? await CacheImmutable(PullKey("review", pr), () => GetReviewTimes(pr, ct),
+                    result => result.HasValue)
+                : await GetReviewTimes(pr, ct);
+            results[index] = pull.Layers.Select(_ => reviewTimes).ToArray();
+        });
+        return results.SelectMany(result => result).ToArray();
+    }
+
+    private object PullKey(string kind, PullRequestDto pr) =>
+        (kind, OrganizationUrl, pr.Repository.Id, pr.PullRequestId, pr.LastMergeCommit?.CommitId);
+
+    private MetricLayer LayerFor(ChangeDto change) => MetricLayers.ForPath(change.Item?.Path, _settings.FrontendFolders);
+
+    private sealed record MeasuredPull(PullRequestDto Dto, PullRequest Basic, ChangeDto[]? Changes,
+        MetricLayer[] Layers, bool Immutable, bool MergedInPeriod);
 
     private OpenPullRequestDetails GetOpenPullRequestDetails(PullRequestDto pr)
     {
@@ -54,7 +95,7 @@ public sealed partial class AzureDevOpsClient
     private string PullRequestUrl(PullRequestDto pr) =>
         FormattableString.Invariant($"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_git/{Uri.EscapeDataString(pr.Repository.Name)}/pullrequest/{pr.PullRequestId}");
 
-    private async Task<Dictionary<MetricLayer, int?>> GetChangedLines(PullRequestDto pr, CancellationToken token)
+    private async Task<ChangeDto[]?> GetChanges(PullRequestDto pr, CancellationToken token)
     {
         var repositoryPath = $"git/repositories/{Uri.EscapeDataString(pr.Repository.Id)}";
         var iterationsPath = $"{repositoryPath}/pullRequests/{pr.PullRequestId}/iterations";
@@ -62,10 +103,9 @@ public sealed partial class AzureDevOpsClient
         {
             var iterations = await http.GetFromJsonAsync<Envelope<IterationDto>>(ApiUrl(iterationsPath, []), token);
             if (iterations?.Value.MaxBy(iteration => iteration.Id) is not { } latest)
-                return [];
+                return null;
 
-            var totals = new Dictionary<MetricLayer, int?>();
-            var count = 0;
+            var changes = new List<ChangeDto>();
             var skip = 0;
             var top = PageSize;
             while (true)
@@ -80,21 +120,16 @@ public sealed partial class AzureDevOpsClient
                 foreach (var change in page.ChangeEntries)
                 {
                     if (change.Item is not { } item)
-                        return [];
+                        return null;
                     if (item.IsFolder || item.IsSymLink || item.GitObjectType is "tree" or "commit")
                         continue;
-                    if (++count > MaxChangedFiles)
-                        return [];
-
-                    var layer = MetricLayers.ForPath(item.Path, _settings.FrontendFolders);
-                    var current = totals.GetValueOrDefault(layer, 0);
-                    if (current is null)
-                        continue;
-                    totals[layer] = current + await MeasureFile(change, item);
+                    if (changes.Count == MaxChangedFiles)
+                        return null;
+                    changes.Add(change);
                 }
 
                 if (page.NextSkip == 0)
-                    return count == 0 ? new() { [MetricLayer.Backend] = 0 } : totals;
+                    return changes.ToArray();
                 if (page.NextSkip <= skip)
                     throw new JsonException("O Azure DevOps repetiu uma página de alterações.");
                 skip = page.NextSkip;
@@ -103,8 +138,24 @@ public sealed partial class AzureDevOpsClient
         }
         catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
         {
-            return [];
+            return null;
         }
+    }
+
+    private async Task<Dictionary<MetricLayer, int?>> MeasureChanges(PullRequestDto pr, ChangeDto[] changes, CancellationToken token)
+    {
+        var repositoryPath = $"git/repositories/{Uri.EscapeDataString(pr.Repository.Id)}";
+        var totals = new Dictionary<MetricLayer, int?>();
+        foreach (var change in changes)
+        {
+            var layer = LayerFor(change);
+            var current = totals.GetValueOrDefault(layer, 0);
+            if (current is not null)
+                totals[layer] = current + await MeasureFile(change, change.Item!);
+        }
+        if (changes.Length == 0)
+            totals[MetricLayer.Backend] = 0;
+        return totals;
 
         async Task<int?> MeasureFile(ChangeDto change, ChangeItemDto item)
         {

@@ -5,8 +5,8 @@
         overlay.hidden = !loading;
         main?.setAttribute("aria-busy", String(loading));
     };
-    document.querySelector(".filter-form")?.addEventListener("submit", event => {
-        if (!event.defaultPrevented) setLoading(true);
+    document.addEventListener("submit", event => {
+        if (!event.defaultPrevented && event.target.matches(".filter-form")) setLoading(true);
     });
     document.querySelector(".topbar")?.addEventListener("click", event => {
         const link = event.target.closest("a[href]");

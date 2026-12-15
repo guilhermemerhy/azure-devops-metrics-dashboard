@@ -5,7 +5,11 @@ namespace Dashboard.Metrics;
 
 public sealed partial class AzureDevOpsClient
 {
-    private async Task<bool?> BuildContainsCommit(string repositoryId, string mergeCommit, string sourceCommit, CancellationToken token)
+    private Task<bool?> BuildContainsCommit(string repositoryId, string mergeCommit, string sourceCommit, CancellationToken token) =>
+        CacheImmutable(("contains-commit", OrganizationUrl, repositoryId, mergeCommit, sourceCommit),
+            () => CompareCommits(repositoryId, mergeCommit, sourceCommit, token), value => value.HasValue);
+
+    private async Task<bool?> CompareCommits(string repositoryId, string mergeCommit, string sourceCommit, CancellationToken token)
     {
         var path = $"git/repositories/{Uri.EscapeDataString(repositoryId)}/diffs/commits";
         using var response = await http.GetAsync(ApiUrl(path, new()

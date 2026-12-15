@@ -1,4 +1,4 @@
-(() => {
+function prgoalsRender() {
     const source = document.getElementById("chart-data");
     if (!source) return;
 
@@ -52,4 +52,6 @@
             }
         });
     }
-})();
+}
+document.addEventListener("snapshot:render", prgoalsRender);
+prgoalsRender();

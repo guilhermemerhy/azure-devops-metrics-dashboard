@@ -1,4 +1,7 @@
-(() => {
+let repositoryDocumentEvents;
+function repositoriesRender() {
+    repositoryDocumentEvents?.abort();
+    repositoryDocumentEvents = new AbortController();
     const picker = document.getElementById("repo-picker");
     const search = document.getElementById("repo-search");
     const summary = document.getElementById("repo-summary");
@@ -39,7 +42,7 @@
     });
     document.addEventListener("click", event => {
         if (!picker.contains(event.target)) picker.open = false;
-    });
+    }, { signal: repositoryDocumentEvents.signal });
     document.getElementById("repo-clear").addEventListener("click", () => {
         for (const option of options) option.querySelector("input").checked = false;
         updateSummary();
@@ -47,4 +50,6 @@
     });
     updateSummary();
     filter();
-})();
+}
+document.addEventListener("snapshot:render", repositoriesRender);
+repositoriesRender();
