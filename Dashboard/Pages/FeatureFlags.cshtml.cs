@@ -13,6 +13,8 @@ public sealed class FeatureFlagsModel(IFeatureFlagSource source, TimeProvider cl
     public FeatureFlagsOptions Rules => options.Value;
     public IReadOnlyList<FlagCandidate> Candidates { get; private set; } = [];
     public IReadOnlyList<FlagWorkItem> OpenWithoutParent { get; private set; } = [];
+    public FlagDebt? Debt { get; private set; }
+    private DateTimeOffset Now { get; set; }
     public string? Error { get; private set; }
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
@@ -20,8 +22,10 @@ public sealed class FeatureFlagsModel(IFeatureFlagSource source, TimeProvider cl
         try
         {
             var workItems = await source.LoadReviewItemsAsync(Rules.WorkItemType, cancellationToken);
-            Candidates = FeatureFlagReview.Select(workItems.Demands.Concat(workItems.Parents), Rules, clock.GetUtcNow());
+            Now = clock.GetUtcNow();
+            Candidates = FeatureFlagReview.Select(workItems.Demands.Concat(workItems.Parents), Rules, Now);
             OpenWithoutParent = FeatureFlagReview.SelectOpenWithoutParent(workItems.Demands, Rules);
+            Debt = FlagDebt.Calculate(workItems.Demands, Rules, Candidates.Count, Now);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or NotSupportedException
             || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
@@ -34,4 +38,6 @@ public sealed class FeatureFlagsModel(IFeatureFlagSource source, TimeProvider cl
 
     public static string Assignee(FlagWorkItem demand) =>
         string.IsNullOrWhiteSpace(demand.AssignedTo) ? "Não atribuído" : demand.AssignedTo;
+
+    public string Age(FlagWorkItem item) => FlagDebt.Age(item, Now) is { } days ? $"{days:N0} dias" : "—";
 }

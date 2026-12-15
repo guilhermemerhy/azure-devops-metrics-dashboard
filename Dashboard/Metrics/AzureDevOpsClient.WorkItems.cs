@@ -86,7 +86,8 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         var project = Uri.EscapeDataString(Text("System.TeamProject") ?? _settings.Project.Trim());
         return new(dto.Id, Text("System.WorkItemType") ?? "", Text("System.Title") ?? "", Text("System.State") ?? "",
             parent, Date("Microsoft.VSTS.Common.ClosedDate"), Date("Microsoft.VSTS.Common.StateChangeDate"),
-            $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}", assignedTo, parentLink is not null, Text("System.Tags"));
+            $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}", assignedTo, parentLink is not null, Text("System.Tags"),
+            Date("System.CreatedDate"));
     }
 
     private sealed record WorkItemReference(int Id);

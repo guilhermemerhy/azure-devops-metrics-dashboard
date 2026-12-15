@@ -144,6 +144,8 @@ O gráfico de **Aprovadores de pull requests** usa os votos de revisão registra
 
 ## Aba Feature Flags
 
+A visão de **Dívida de Feature Flags** mostra a quantidade de demandas abertas, sua idade desde a criação, a mais antiga e as candidatas à remoção. O gráfico semanal considera demandas que atendem ao critério de tag/título atual. Criações usam `System.CreatedDate`; para remoções, usa a data de encerramento ou de mudança de estado dos itens que hoje estão fechados, removidos ou em um estado final configurado. A série inclui o saldo anterior às últimas 12 semanas. É uma estimativa da dívida a partir dos work items disponíveis, não uma auditoria de reaberturas, tags históricas, itens excluídos ou flags efetivamente ativadas no código. Demandas sem data de criação válida entram no total de abertas, mas não na idade nem na série.
+
 A aba é de revisão, não remove flags nem altera work items. Ela tem duas listas:
 
 - **Lista de remoção de feature flags:** inclui demandas abertas cujo pai direto está atualmente em `Closed` por padrão e cujo fechamento ocorreu há **mais de 15 dias** (não exatamente 15). Se `Microsoft.VSTS.Common.ClosedDate` estiver ausente, usa `Microsoft.VSTS.Common.StateChangeDate`. Demandas sem pai legível ou sem data válida não são incluídas.

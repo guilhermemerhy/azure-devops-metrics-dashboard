@@ -25,6 +25,7 @@
     @if (Model.Error is null)
     {
         <nav class="section-nav" aria-label="Listas de Feature Flags">
+            <a href="#divida">Dívida de Feature Flags</a>
             <a href="#remocao">Fila de remoção <span class="meta">@IndexModel.Count(Model.Candidates.Count)</span></a>
             <a href="#sem-pai">Demandas sem item pai <span class="meta">@IndexModel.Count(Model.OpenWithoutParent.Count)</span></a>
         </nav>
@@ -46,6 +47,10 @@
     }
     else
     {
+        @if (Model.Debt is { } debt)
+        {
+            <partial name="_FlagDebt" model="debt" />
+        }
         <section class="panel repository-panel flag-panel" id="remocao" aria-labelledby="flag-queue-title">
             <div class="section-heading">
                 <div><h2 id="flag-queue-title">Lista de remoção de feature flags</h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
@@ -60,7 +65,7 @@
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Item pai</th>
-                            <th scope="col">Fechamento do pai (UTC)</th></tr></thead>
+                            <th scope="col">Idade da flag</th><th scope="col">Fechamento do pai (UTC)</th></tr></thead>
                         <tbody>
                         @foreach (var candidate in Model.Candidates)
                         {
@@ -87,6 +92,7 @@
                                         <span class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</span>
                                     }
                                 </td>
+                                <td>@Model.Age(candidate.Demand)</td>
                                 <td><div class="closure">
                                     <time datetime="@candidate.ParentClosedAt.ToString("O")">@candidate.ParentClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time>
                                     <span class="flag-age">Há @candidate.DaysSinceClosed dias</span>
@@ -111,7 +117,7 @@
             {
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="unparented-title">
                     <table class="flag-table">
-                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th></tr></thead>
+                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Idade da flag</th></tr></thead>
                         <tbody>
                         @foreach (var demand in Model.OpenWithoutParent)
                         {
@@ -128,6 +134,7 @@
                                 </th>
                                 <td><span class="flag-state">@demand.State</span></td>
                                 <td>@FeatureFlagsModel.Assignee(demand)</td>
+                                <td>@Model.Age(demand)</td>
                             </tr>
                         }
                         </tbody>

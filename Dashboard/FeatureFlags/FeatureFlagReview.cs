@@ -11,7 +11,7 @@ public sealed class FeatureFlagsOptions
 
 public sealed record FlagWorkItem(int Id, string Type, string Title, string State, int? ParentId,
     DateTimeOffset? ClosedDate, DateTimeOffset? StateChangeDate, string? Url, string? AssignedTo = null,
-    bool HasParentLink = false, string? Tags = null);
+    bool HasParentLink = false, string? Tags = null, DateTimeOffset? CreatedAt = null);
 
 public sealed record FlagCandidate(FlagWorkItem Demand, FlagWorkItem Parent, DateTimeOffset ParentClosedAt, int DaysSinceClosed);
 
@@ -35,7 +35,7 @@ public static class FeatureFlagReview
         && !string.IsNullOrWhiteSpace(demand.State) && !closedStates.Contains(demand.State.Trim())
         && IsFeatureFlag(demand);
 
-    private static HashSet<string> ClosedDemandStates(FeatureFlagsOptions options) =>
+    internal static HashSet<string> ClosedDemandStates(FeatureFlagsOptions options) =>
         options.ClosedStates.Select(state => state.Trim()).Concat(["Closed", "Removed"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     public static IReadOnlyList<FlagCandidate> Select(IEnumerable<FlagWorkItem> items, FeatureFlagsOptions options, DateTimeOffset now)
