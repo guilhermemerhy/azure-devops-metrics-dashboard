@@ -11,24 +11,30 @@ public sealed partial class AzureDevOpsClient
     private const int MaxBlobBytes = 1024 * 1024;
     private const int MaxChangedFiles = 500;
 
-    private async Task<PullRequest[]> TranslatePullRequests(PullRequestDto[] pulls, MetricsQuery query, CancellationToken token)
+    private async Task<PullRequest[]> TranslatePullRequests(PullRequestDto[] pulls, MetricsQuery query,
+        IReadOnlyDictionary<string, RepositoryScope> scopes, CancellationToken token)
     {
-        var results = new PullRequest[pulls.Length];
+        var results = new PullRequest[pulls.Length][];
         await Parallel.ForEachAsync(Enumerable.Range(0, pulls.Length),
             Parallelism(token), async (index, ct) =>
             {
                 var pr = pulls[index];
                 var mergedInPeriod = SameId(pr.Status, "completed") && pr.ClosedDate is { } closed && query.Contains(closed);
-                var lines = (query.Contains(pr.CreationDate) || mergedInPeriod) && pr.SupportsIterations != false
-                    ? await GetChangedLines(pr, ct)
-                    : null;
+                var scope = scopes[pr.Repository.Id];
+                var changes = (query.Contains(pr.CreationDate) || mergedInPeriod) && pr.SupportsIterations != false
+                    ? await GetChangedLines(pr, scope, ct)
+                    : [];
                 var (review, pickup) = mergedInPeriod ? await GetReviewTimes(pr, ct) : default;
-                results[index] = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status, lines,
+                var translated = new PullRequest(pr.Repository.Id, pr.CreationDate, pr.ClosedDate, pr.Status,
+                    changes.GetValueOrDefault(MetricLayer.Outros),
                     pr.TargetRefName, pr.LastMergeCommit?.CommitId, ReviewHours: review, PickupHours: pickup,
                     OpenDetails: SameId(pr.Status, "active") ? GetOpenPullRequestDetails(pr) : null,
                     CompletedDetails: mergedInPeriod ? GetCompletedPullRequestDetails(pr) : null);
+                results[index] = !scope.IsMonorepo ? [translated] : changes.Count == 0
+                    ? [translated with { Layer = MetricLayer.Outros }]
+                    : changes.Select(change => translated with { Layer = change.Key, LinesChanged = change.Value }).ToArray();
             });
-        return results;
+        return results.SelectMany(result => result).ToArray();
     }
 
     private OpenPullRequestDetails GetOpenPullRequestDetails(PullRequestDto pr)
@@ -50,7 +56,7 @@ public sealed partial class AzureDevOpsClient
     private string PullRequestUrl(PullRequestDto pr) =>
         FormattableString.Invariant($"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_git/{Uri.EscapeDataString(pr.Repository.Name)}/pullrequest/{pr.PullRequestId}");
 
-    private async Task<int?> GetChangedLines(PullRequestDto pr, CancellationToken token)
+    private async Task<Dictionary<MetricLayer, int?>> GetChangedLines(PullRequestDto pr, RepositoryScope scope, CancellationToken token)
     {
         var repositoryPath = $"git/repositories/{Uri.EscapeDataString(pr.Repository.Id)}";
         var iterationsPath = $"{repositoryPath}/pullRequests/{pr.PullRequestId}/iterations";
@@ -58,9 +64,11 @@ public sealed partial class AzureDevOpsClient
         {
             var iterations = await http.GetFromJsonAsync<Envelope<IterationDto>>(ApiUrl(iterationsPath, []), token);
             if (iterations?.Value.MaxBy(iteration => iteration.Id) is not { } latest)
-                return null;
+                return [];
 
-            var total = 0;
+            var totals = new Dictionary<MetricLayer, int?>();
+            if (!scope.IsMonorepo)
+                totals[MetricLayer.Outros] = 0;
             var count = 0;
             var skip = 0;
             var top = PageSize;
@@ -76,34 +84,23 @@ public sealed partial class AzureDevOpsClient
                 foreach (var change in page.ChangeEntries)
                 {
                     if (change.Item is not { } item)
-                        return null;
+                        return [];
                     if (item.IsFolder || item.IsSymLink || item.GitObjectType is "tree" or "commit")
                         continue;
                     if (++count > MaxChangedFiles)
-                        return null;
+                        return [];
 
-                    var changeTypes = change.ChangeType.Split(',', StringSplitOptions.TrimEntries);
-                    var isAdd = changeTypes.Contains("add", StringComparer.OrdinalIgnoreCase);
-                    var isDelete = changeTypes.Contains("delete", StringComparer.OrdinalIgnoreCase);
-                    var oldId = isAdd ? null : item.OriginalObjectId ?? (isDelete ? item.ObjectId : null);
-                    var newId = isDelete ? null : item.ObjectId;
-                    if ((!isAdd && string.IsNullOrEmpty(oldId)) || (!isDelete && string.IsNullOrEmpty(newId)))
-                        return null;
-                    if (oldId == newId)
+                    var layer = scope.IsMonorepo ? scope.ForPath(item.Path) : MetricLayer.Outros;
+                    var current = totals.GetValueOrDefault(layer, 0);
+                    if (current is null)
                         continue;
-
-                    var oldBlob = await GetBlob(repositoryPath, oldId, null, token);
-                    var newBlob = await GetBlob(repositoryPath, newId, pr.ForkSource?.Repository?.Id, token);
-                    if (oldBlob.Kind == BlobKind.Binary || newBlob.Kind == BlobKind.Binary)
-                        continue;
-                    if (oldBlob.Kind == BlobKind.TooLarge || newBlob.Kind == BlobKind.TooLarge
-                        || LineDiff.Count(oldBlob.Lines, newBlob.Lines) is not { } lines)
-                        return null;
-                    total += lines;
+                    totals[layer] = current + await MeasureFile(change, item);
+                    if (!scope.IsMonorepo && totals[layer] is null)
+                        return [];
                 }
 
                 if (page.NextSkip == 0)
-                    return total;
+                    return totals;
                 if (page.NextSkip <= skip)
                     throw new JsonException("O Azure DevOps repetiu uma página de alterações.");
                 skip = page.NextSkip;
@@ -112,7 +109,34 @@ public sealed partial class AzureDevOpsClient
         }
         catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
         {
-            return null;
+            return [];
+        }
+
+        async Task<int?> MeasureFile(ChangeDto change, ChangeItemDto item)
+        {
+            var changeTypes = change.ChangeType.Split(',', StringSplitOptions.TrimEntries);
+            var isAdd = changeTypes.Contains("add", StringComparer.OrdinalIgnoreCase);
+            var isDelete = changeTypes.Contains("delete", StringComparer.OrdinalIgnoreCase);
+            var oldId = isAdd ? null : item.OriginalObjectId ?? (isDelete ? item.ObjectId : null);
+            var newId = isDelete ? null : item.ObjectId;
+            if ((!isAdd && string.IsNullOrEmpty(oldId)) || (!isDelete && string.IsNullOrEmpty(newId)))
+                return null;
+            if (oldId == newId)
+                return 0;
+
+            try
+            {
+                var oldBlob = await GetBlob(repositoryPath, oldId, null, token);
+                var newBlob = await GetBlob(repositoryPath, newId, pr.ForkSource?.Repository?.Id, token);
+                if (oldBlob.Kind == BlobKind.Binary || newBlob.Kind == BlobKind.Binary)
+                    return 0;
+                return oldBlob.Kind == BlobKind.TooLarge || newBlob.Kind == BlobKind.TooLarge
+                    ? null : LineDiff.Count(oldBlob.Lines, newBlob.Lines);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+            {
+                return null;
+            }
         }
     }
 
@@ -170,5 +194,5 @@ public sealed partial class AzureDevOpsClient
     private sealed record IterationDto(int Id);
     private sealed record IterationChangesDto(ChangeDto[] ChangeEntries, int NextSkip, int NextTop);
     private sealed record ChangeDto(ChangeItemDto? Item, string ChangeType);
-    private sealed record ChangeItemDto(string? ObjectId, string? OriginalObjectId, string? GitObjectType, bool IsFolder, bool IsSymLink);
+    private sealed record ChangeItemDto(string? ObjectId, string? OriginalObjectId, string? GitObjectType, bool IsFolder, bool IsSymLink, string? Path);
 }

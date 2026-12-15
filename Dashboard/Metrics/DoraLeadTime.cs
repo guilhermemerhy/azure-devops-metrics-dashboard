@@ -11,9 +11,8 @@ public static class DoraLeadTime
     {
         var byRepository = deployments
             .Where(d => d.Succeeded && d.RepositoryId is not null && IsProductionBranch(d.SourceBranch) && !string.IsNullOrEmpty(d.SourceCommit))
-            .ToLookup(d => d.RepositoryId!, StringComparer.OrdinalIgnoreCase);
-        var ordered = byRepository.ToDictionary(group => group.Key, group => group.OrderBy(d => d.Finished).ToArray(),
-            StringComparer.OrdinalIgnoreCase);
+            .ToLookup(d => (d.RepositoryId!.ToUpperInvariant(), d.Layer));
+        var ordered = byRepository.ToDictionary(group => group.Key, group => group.OrderBy(d => d.Finished).ToArray());
         var results = new PullRequest[pullRequests.Count];
         await Parallel.ForEachAsync(Enumerable.Range(0, pullRequests.Count),
             new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken }, async (index, token) =>
@@ -22,7 +21,8 @@ public static class DoraLeadTime
                 results[index] = pr;
                 if (!pr.IsCompleted || !IsProductionBranch(pr.TargetBranch) || string.IsNullOrEmpty(pr.MergeCommit)
                     || pr.Closed is not { } merge || merge < pr.Created || !query.Contains(merge)
-                    || !query.IncludesRepository(pr.RepositoryId) || !ordered.TryGetValue(pr.RepositoryId, out var candidates))
+                    || !query.IncludesRepository(pr.RepositoryId)
+                    || !ordered.TryGetValue((pr.RepositoryId.ToUpperInvariant(), pr.Layer), out var candidates))
                     return;
 
                 var checkedCommits = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -1,0 +1,19 @@
+@model (MetricValues Values, bool ProductionAvailable)
+<td>@IndexModel.Count(Model.Values.Opened)</td>
+<td>@IndexModel.Count(Model.Values.Completed)</td>
+<td>@IndexModel.Duration(Model.Values.AverageOpenHours, "h")</td>
+<td>@IndexModel.Duration(Model.Values.AverageLinesChanged, "linhas")</td>
+<td>@IndexModel.Duration(Model.Values.AverageBuildMinutes, "min")</td>
+<td>@IndexModel.Count(Model.Values.Pushes)</td>
+<td>@(Model.ProductionAvailable ? IndexModel.Count(Model.Values.Deployments) : "—")</td>
+<td>@IndexModel.Duration(Model.Values.MedianLeadTimeHours, "h")</td>
+<td>
+    @IndexModel.DeployFrequency(Model.Values.DeploymentsPerDay)
+    @if (Model.Values.DeploymentsPerDay is not null)
+    {
+        <span class="meta">@DoraDeployments.FrequencyLevel(Model.Values.DeploymentsPerDay)</span>
+    }
+</td>
+<td>@IndexModel.Duration(Model.Values.ChangeFailureRate, "%")</td>
+<td>@IndexModel.Duration(Model.Values.RecoveryHours, "h")</td>
+<td>@IndexModel.Duration(Model.Values.AveragePickupHours, "h")</td>

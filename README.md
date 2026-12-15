@@ -65,6 +65,30 @@ A conta do PAT também precisa ter acesso ao projeto, aos repositórios, aos pip
 
 O dashboard ignora repositórios que o Azure DevOps marca como desabilitados (`isDisabled`) ou em manutenção (`isInMaintenance`). O cache em memória de repositórios e dos dados de uma consulta dura 5 minutos por padrão (`AzureDevOps__CacheMinutes`; use `0` para desativar). A chave dos dados inclui a organização, o projeto, as datas e os repositórios selecionados; trocar apenas o agrupamento não refaz a busca. `AzureDevOps__MaxConcurrency` limita as chamadas HTTP simultâneas (padrão: 4).
 
+## Separar Frontend e Backend
+
+Use **Projeto** para escolher um agrupamento lógico de repositórios (não muda o projeto conectado do Azure DevOps). Em **Camada**, **Todas** compara os indicadores, o DORA e as tendências sem somar as camadas. A tabela agrupa os repositórios por projeto e mostra subtotais por camada. Selecione uma camada para abrir também as entregas, metas, aprovadores e PRs antigos daquele recorte.
+
+- **Repositórios separados:** nomes como `commerce-web` e `commerce-api` entram no projeto lógico `commerce`. Os prefixos ou sufixos separados por hífen `front`, `frontend`, `web`, `ui` e `app` identificam Frontend; `back`, `backend`, `api`, `service` e `svc` identificam Backend. Sem correspondência, o repositório fica em **Outros**. A configuração explícita por nome do repositório tem prioridade.
+- **Monorepo:** configure caminhos em `Paths` (prefixos de diretório, com `/**` opcional; o mais específico vence). Usa os caminhos retornados pela última iteração do PR. Um PR que altera ambas as camadas conta uma vez em cada camada, mas cada camada só contabiliza suas próprias linhas alteradas. O lead time só correlaciona merges e deploys da mesma camada. Builds são identificados pelo nome exato da definição; releases clássicos, pelo nome exato da definição ou, se não houver correspondência, pelo ambiente. As comparações de nomes e caminhos ignoram maiúsculas e minúsculas.
+
+Exemplo de configuração (dentro de `AzureDevOps` em `Dashboard/appsettings.json`):
+
+```json
+"RepositoryLayers": {
+  "loja-vitrine": { "Project": "commerce", "Layer": "Frontend" },
+  "portal": {
+    "Project": "portal",
+    "Paths": { "/src/frontend/**": "Frontend", "/src/backend/**": "Backend" },
+    "Builds": { "Portal Web CI": "Frontend", "Portal API CI": "Backend" },
+    "Releases": { "Portal Web CD": "Frontend" },
+    "Environments": { "PRD API": "Backend" }
+  }
+}
+```
+
+Ambientes usados para classificar deploy ainda precisam constar em `ProductionEnvironments`. No monorepo, pushes não são separados por caminho; ficam em **Outros**, assim como eventos sem regra correspondente ou PRs sem caminhos disponíveis (por exemplo, acima do limite de 500 arquivos). Deploys sem repositório reconhecido aparecem em **Outros** somente sem filtro de projeto ou repositório. A demo ilustra repositórios separados com `commerce-web` e `commerce-api` e um monorepo com `portal`.
+
 ## Como são calculadas as métricas
 
 Pull requests com status `abandoned` ficam fora de todas as métricas, gráficos e listas de PRs.

@@ -3,7 +3,8 @@
 @using System.Text.Json
 @{
     Layout = null;
-    var metrics = Model.Metrics;
+    var layers = Model.Comparison;
+    var metrics = layers.FirstOrDefault()?.Metrics;
     var navigation = (Model.DemoMode, "metrics");
     var selected = Model.Repositories.Where(repo => Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
     var repositorySummary = selected.Length switch
@@ -12,21 +13,14 @@
         1 => selected[0].Name,
         _ => $"{selected.Length} repositórios selecionados"
     };
-    var cards = metrics is null
-        ? Array.Empty<(string Icon, string Label, string Value, string Detail)>()
-        : new (string Icon, string Label, string Value, string Detail)[]
-        {
-            ("pr", "PRs abertos", IndexModel.Count(metrics.Totals.Opened), "Criados no período, sem abandonados"),
-            ("check", "PRs completados", IndexModel.Count(metrics.Totals.Completed), "Concluídos no período"),
-            ("clock", "Tempo médio em aberto", IndexModel.Duration(metrics.Totals.AverageOpenHours, "h"), "PRs completados no período"),
-            ("lines", "Linhas alteradas por PR", IndexModel.Duration(metrics.Totals.AverageLinesChanged, "linhas"), "Média · adições + remoções"),
-            ("build", "Duração média de build", IndexModel.Duration(metrics.Totals.AverageBuildMinutes, "min"), "Da execução até o fim"),
-            ("deploy", "Deploys em PRD", Model.ProductionAvailable ? IndexModel.Count(metrics.Totals.Deployments) : "—", "Deploys clássicos bem-sucedidos")
-        };
+    var ranking = layers.SelectMany(layer => layer.Metrics.ActivityRanking.Select(row =>
+        new { Name = Model.Comparing ? $"{row.Repository.Name} · {layer.Layer}" : row.Repository.Name, row.Values.Pushes, Layer = layer.Layer.ToString() }))
+        .OrderByDescending(row => row.Pushes).Take(8).ToArray();
     var chartData = metrics is null ? null : JsonSerializer.Serialize(new
     {
         trend = metrics.Trend.Select(x => new { x.Label, x.Values }),
-        rank = metrics.ActivityRanking.Take(8).Select(x => new { x.Repository.Name, x.Values.Pushes }),
+        layers = layers.Select(layer => new { Name = layer.Layer.ToString(), Trend = layer.Metrics.Trend.Select(point => point.Values) }),
+        rank = ranking,
         goals = Model.Goals,
         approvers = Model.Delivery?.Approvers,
         productionAvailable = Model.ProductionAvailable
@@ -62,7 +56,7 @@
     </section>
 
     <div class="analysis-toolbar">
-    <section class="panel filters" aria-labelledby="filters-title">
+    <section class="panel filters" id="filtros" aria-labelledby="filters-title">
         <div class="filters-heading">
             <span class="filter-icon"><svg class="icon"><use href="#icon-filter"/></svg></span>
             <h2 id="filters-title">Filtros</h2>
@@ -75,6 +69,15 @@
                     <option value="dia" selected="@(Model.Agrupamento == "dia")">Dia</option>
                     <option value="semana" selected="@(Model.Agrupamento == "semana")">Semana</option>
                     <option value="mes" selected="@(Model.Agrupamento == "mes")">Mês</option>
+                </select>
+            </label>
+            <label>Projeto
+                <select name="Projeto">
+                    <option value="">Todos os projetos</option>
+                    @foreach (var project in Model.ProjectOptions)
+                    {
+                        <option selected="@string.Equals(Model.Projeto, project, StringComparison.OrdinalIgnoreCase)">@project</option>
+                    }
                 </select>
             </label>
             <div class="repository-filter">
@@ -97,6 +100,16 @@
                     </div>
                 </details>
             </div>
+            <fieldset class="layer-filter">
+                <legend>Camada</legend>
+                <div class="layer-segments">
+                    <label><input type="radio" name="Camada" value="" checked="@Model.Comparing" /><span>Todas</span></label>
+                    @foreach (var layer in Enum.GetValues<MetricLayer>())
+                    {
+                        <label><input type="radio" name="Camada" value="@layer" checked="@(Model.Camada == layer.ToString())" /><span>@layer</span></label>
+                    }
+                </div>
+            </fieldset>
             <button type="submit">Aplicar filtros <span aria-hidden="true">→</span></button>
         </form>
     </section>
@@ -106,8 +119,15 @@
             <a href="#visao-geral">Visão geral</a>
             <a href="#dora">DORA</a>
             <a href="#tendencias">Tendências</a>
-            <a href="#entregas">Entregas</a>
-            <a href="#metas-pr">Fluxo de PR</a>
+            @if (Model.Delivery is null)
+            {
+                <a href="#entregas">Entregas e fluxo de PR</a>
+            }
+            else
+            {
+                <a href="#entregas">Entregas</a>
+                <a href="#metas-pr">Fluxo de PR</a>
+            }
             <a href="#repositorios">Repositórios</a>
         </nav>
     }
@@ -117,23 +137,31 @@
     {
         <p class="notice error" role="alert">@error</p>
     }
+    else if (metrics is null)
+    {
+        <p class="notice" role="status">Nenhum repositório ou deploy corresponde aos filtros selecionados.</p>
+    }
 
     @if (metrics is not null)
     {
         <section class="overview analysis-section" id="visao-geral" aria-labelledby="overview-title">
             <div class="section-heading">
-                <div><h2 id="overview-title">Visão geral</h2><p>Totais e médias no período selecionado.</p></div>
-                <span class="meta"><svg class="icon"><use href="#icon-repo"/></svg> @IndexModel.Count(metrics.Repositories.Count) @(metrics.Repositories.Count == 1 ? "repositório" : "repositórios")</span>
+                <div><h2 id="overview-title">Visão geral</h2><p>Totais e médias separados por camada no período selecionado.@(Model.Comparing ? " Um PR de monorepo pode aparecer em mais de uma camada." : "")</p></div>
             </div>
-            <div class="cards">
-                @foreach (var card in cards)
+            <div class="layer-grid @(layers.Count > 1 ? "compare-layers" : "")">
+                @foreach (var layer in layers)
                 {
-                    <article class="panel card">
-                        <span class="card-icon @card.Icon"><svg class="icon"><use href="#icon-@card.Icon"/></svg></span>
-                        <h3>@card.Label</h3>
-                        <strong>@card.Value</strong>
-                        <p>@card.Detail</p>
-                    </article>
+                    <section class="layer-block" data-layer="@layer.Layer">
+                        <div class="layer-heading">
+                            <h3 class="layer-badge" data-layer="@layer.Layer">@layer.Layer</h3>
+                            <span>@IndexModel.Count(layer.Metrics.Repositories.Count) @(layer.Metrics.Repositories.Count == 1 ? "repositório" : "repositórios")</span>
+                        </div>
+                        <partial name="_OverviewCards" model="(layer.Metrics.Totals, Model.ProductionAvailable)" />
+                        @if (layer.Metrics.Totals.MeasuredPullRequests < layer.Metrics.Totals.Opened)
+                        {
+                            <p class="layer-note">Linhas alteradas: @IndexModel.Count(layer.Metrics.Totals.MeasuredPullRequests) de @IndexModel.Count(layer.Metrics.Totals.Opened) PRs puderam ser medidos.</p>
+                        }
+                    </section>
                 }
             </div>
 
@@ -141,13 +169,22 @@
             {
                 <p class="notice" role="status">@notice</p>
             }
-            @if (metrics.Totals.MeasuredPullRequests < metrics.Totals.Opened)
-            {
-                <p class="notice" role="status">Linhas alteradas: @IndexModel.Count(metrics.Totals.MeasuredPullRequests) de @IndexModel.Count(metrics.Totals.Opened) PRs criados puderam ser medidos.</p>
-            }
         </section>
 
-        <partial name="_DoraMetrics" model="metrics" />
+        <section class="overview analysis-section" id="dora" aria-labelledby="dora-title">
+            <div class="section-heading">
+                <div><h2 id="dora-title">DORA</h2><p>Velocidade e estabilidade das entregas em produção. As faixas são referências do preview.</p></div>
+            </div>
+            <div class="layer-grid @(layers.Count > 1 ? "compare-layers" : "")">
+                @foreach (var layer in layers)
+                {
+                    <section class="layer-block" data-layer="@layer.Layer">
+                        <div class="layer-heading"><h3 class="layer-badge" data-layer="@layer.Layer">@layer.Layer</h3></div>
+                        <partial name="_DoraMetrics" model="layer.Metrics" />
+                    </section>
+                }
+            </div>
+        </section>
 
         <section class="charts analysis-section" id="tendencias" aria-label="Gráficos">
             <article class="panel chart-panel">
@@ -181,7 +218,7 @@
                 <div class="chart-heading">
                     <div><h2>Repositórios mais alterados</h2><p>Ranking por quantidade de pushes no período.</p></div>
                 </div>
-                @if (metrics.ActivityRanking.Count == 0)
+                @if (ranking.Length == 0)
                 {
                     <p class="chart-empty">Nenhum push no período selecionado.</p>
                 }
@@ -192,10 +229,18 @@
             </article>
         </section>
 
-        @if (Model.Delivery is { } delivery)
+        @if (Model.Delivery is not { } delivery)
+        {
+            <section class="panel layer-detail-prompt analysis-section" id="entregas">
+                <div class="section-heading">
+                    <div><h2>Entregas e fluxo de PR</h2><p>Escolha Frontend, Backend ou Outros no filtro Camada para abrir entregas, metas, aprovadores e PRs antigos sem misturar camadas.</p></div>
+                    <a class="section-shortcut" href="#filtros">Escolher camada ↑</a>
+                </div>
+            </section>
+        }
+        else
         {
             <partial name="_DeliveryActivity" model="(delivery, Model.Repositories)" />
-        }
 
         <section class="flow-section analysis-section" id="metas-pr" aria-labelledby="flow-title">
             <div class="section-heading">
@@ -221,12 +266,13 @@
             </article>
             <partial name="_StalePullRequests" model="(Model.StaleRequests, Model.StaleDays)" />
         </section>
+        }
 
         <section class="panel repository-panel analysis-section" id="repositorios" aria-labelledby="repository-title">
             <div class="section-heading">
-                <div><h2 id="repository-title">Por repositório</h2><p>Deslize a tabela para ver todas as métricas; o nome do repositório fica fixo.</p></div>
+                <div><h2 id="repository-title">Por projeto e repositório</h2><p>Subtotais por camada, sem total combinado. Deslize para ver todas as métricas.</p></div>
             </div>
-            @if (metrics.Repositories.Count == 0)
+            @if (Model.Projects.Count == 0)
             {
                 <p class="table-empty">Nenhum repositório disponível.</p>
             }
@@ -240,32 +286,26 @@
                             <th scope="col">Lead time DORA (mediana)</th><th scope="col">Deploys/dia</th>
                             <th scope="col">Taxa de falha</th><th scope="col">MTTR</th><th scope="col">PR Pickup Time</th>
                         </tr></thead>
-                        <tbody>
-                        @foreach (var row in metrics.Repositories)
+                        @foreach (var project in Model.Projects)
                         {
+                            <tbody>
+                            <tr class="project-heading"><th scope="rowgroup" colspan="13">@project.Name</th></tr>
+                            @foreach (var group in project.Layers)
+                            {
                             <tr>
-                                <th scope="row"><svg class="icon"><use href="#icon-repo"/></svg> @row.Repository.Name</th>
-                                <td>@IndexModel.Count(row.Values.Opened)</td>
-                                <td>@IndexModel.Count(row.Values.Completed)</td>
-                                <td>@IndexModel.Duration(row.Values.AverageOpenHours, "h")</td>
-                                <td>@IndexModel.Duration(row.Values.AverageLinesChanged, "linhas")</td>
-                                <td>@IndexModel.Duration(row.Values.AverageBuildMinutes, "min")</td>
-                                <td>@IndexModel.Count(row.Values.Pushes)</td>
-                                <td>@(Model.ProductionAvailable ? IndexModel.Count(row.Values.Deployments) : "—")</td>
-                                <td>@IndexModel.Duration(row.Values.MedianLeadTimeHours, "h")</td>
-                                <td>
-                                    @IndexModel.DeployFrequency(row.Values.DeploymentsPerDay)
-                                    @if (row.Values.DeploymentsPerDay is not null)
-                                    {
-                                        <span class="meta">@DoraDeployments.FrequencyLevel(row.Values.DeploymentsPerDay)</span>
-                                    }
-                                </td>
-                                <td>@IndexModel.Duration(row.Values.ChangeFailureRate, "%")</td>
-                                <td>@IndexModel.Duration(row.Values.RecoveryHours, "h")</td>
-                                <td>@IndexModel.Duration(row.Values.AveragePickupHours, "h")</td>
+                                <th scope="row"><span class="layer-badge" data-layer="@group.Layer">@group.Layer</span> Subtotal</th>
+                                <partial name="_RepositoryMetricCells" model="(group.Subtotal, Model.ProductionAvailable)" />
                             </tr>
+                            @foreach (var row in group.Rows)
+                            {
+                                <tr>
+                                    <th scope="row"><svg class="icon"><use href="#icon-repo"/></svg> @row.Repository.Name</th>
+                                    <partial name="_RepositoryMetricCells" model="(row.Values, Model.ProductionAvailable)" />
+                                </tr>
+                            }
+                            }
+                            </tbody>
                         }
-                        </tbody>
                     </table>
                 </div>
             }

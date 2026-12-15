@@ -46,6 +46,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     {
         var catalog = await LoadRepositoryCatalog(cancellationToken);
         var repositories = ActiveRepositories(catalog);
+        var scopes = repositories.ToDictionary(r => r.Id, r => MetricLayers.Resolve(r, _settings), StringComparer.OrdinalIgnoreCase);
         var inactiveIds = catalog.Where(repo => repo.IsInactive).Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var selected = repositories.Where(r => query.IncludesRepository(r.Id)).ToArray();
         if (!query.IncludesAllRepositories && selected.Length != query.RepositoryIds.Count)
@@ -66,11 +67,13 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             await Task.WhenAll(created, closed);
             var pullRequests = closed.Result.Concat(created.Result).DistinctBy(p => (p.Repository.Id, p.PullRequestId))
                 .Where(p => !SameId(p.Status, "abandoned") && repositoryIds.Contains(p.Repository.Id)).ToArray();
-            return await TranslatePullRequests(pullRequests, query, cancellationToken);
+            return await TranslatePullRequests(pullRequests, query, scopes, cancellationToken);
         }
         var measured = MeasurePullRequests();
         await Task.WhenAll(builds, releases, pushes, measured);
-        var deployments = await MapClassicAttempts(releases.Result, builds.Result, inactiveIds, cancellationToken);
+        var deployments = (await MapClassicAttempts(releases.Result, builds.Result, inactiveIds, cancellationToken))
+            .Select(d => d.RepositoryId is { } id && scopes.TryGetValue(id, out var scope) && scope.IsMonorepo
+                ? d with { Layer = scope.ForDeploy(d.Details) } : d).ToArray();
         var prsWithLeadTimes = await DoraLeadTime.MeasureAsync(measured.Result, deployments, query,
             BuildContainsCommit, cancellationToken, _settings.MaxConcurrency);
         return new SourceData(
@@ -79,7 +82,8 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             pushes.Result,
             builds.Result.Where(b => b.Repository is { Type: "TfsGit" } r && repositoryIds.Contains(r.Id)
                 && b.StartTime.HasValue && b.FinishTime.HasValue)
-                .Select(b => new BuildRun(b.Repository!.Id, b.StartTime!.Value, b.FinishTime!.Value)).ToArray(),
+                .Select(b => new BuildRun(b.Repository!.Id, b.StartTime!.Value, b.FinishTime!.Value,
+                    scopes[b.Repository.Id] is { IsMonorepo: true } scope ? scope.ForBuild(b.Definition?.Name) : null)).ToArray(),
             deployments,
             releases.Result.Length > 0);
 
@@ -192,6 +196,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     private sealed record ForkDto(GitRepository? Repository);
     private sealed record PushDto(int PushId, DateTimeOffset Date);
     private sealed record BuildRepository(string Id, string Type);
+    private sealed record BuildDefinition(string? Name);
     private sealed record BuildDto(int Id, BuildRepository? Repository, DateTimeOffset? StartTime, DateTimeOffset? FinishTime,
-        string? SourceBranch, string? SourceVersion);
+        string? SourceBranch, string? SourceVersion, BuildDefinition? Definition);
 }

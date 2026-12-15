@@ -12,6 +12,45 @@ namespace Dashboard.Tests;
 public sealed class AzureDevOpsClientTests
 {
     [Fact]
+    public async Task SeparatesMonorepoPrLinesBuildsAndDeployLeadTimeByLayer()
+    {
+        using var http = new HttpClient(new AzureFixture(monorepoBuild: true));
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var options = new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"],
+            RepositoryLayers = new()
+            {
+                ["API"] = new()
+                {
+                    Project = "Portal",
+                    Paths = new() { ["/src/frontend/**"] = MetricLayer.Frontend, ["/src/backend"] = MetricLayer.Backend },
+                    Builds = new() { ["Pipeline Web"] = MetricLayer.Frontend },
+                    Releases = new() { ["Pipeline API"] = MetricLayer.Backend }
+                }
+            }
+        };
+        var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string> { "api" });
+        var data = await new AzureDevOpsClient(http, Options.Create(options)).LoadAsync(query, CancellationToken.None);
+        var scopes = data.Repositories.ToDictionary(repo => repo.Id, repo => MetricLayers.Resolve(repo, options));
+        var front = MetricLayers.Select(data, scopes, query.RepositoryIds, MetricLayer.Frontend, false);
+        var back = MetricLayers.Select(data, scopes, query.RepositoryIds, MetricLayer.Backend, false);
+        var other = MetricLayers.Select(data, scopes, query.RepositoryIds, MetricLayer.Outros, false);
+
+        Assert.Equal(1, Assert.Single(front.PullRequests).LinesChanged);
+        Assert.Null(Assert.Single(front.PullRequests).LeadTimeHours);
+        Assert.Equal(2, Assert.Single(back.PullRequests).LinesChanged);
+        Assert.Equal(2, Assert.Single(back.PullRequests).LeadTimeHours);
+        Assert.Equal(60, MetricsCalculator.Calculate(front, query).Totals.AverageBuildMinutes);
+        Assert.Empty(back.Builds);
+        Assert.Empty(front.Deployments);
+        Assert.True(Assert.Single(back.Deployments).Succeeded);
+        Assert.False(Assert.Single(other.Deployments).Succeeded);
+        Assert.Single(other.Pushes);
+        Assert.Single(other.PullRequests, request => request.Status == "active");
+    }
+
+    [Fact]
     public async Task ReadsBothPrDateRangesAndAttributesClassicReleasesThroughTheirBuildRun()
     {
         using var handler = new AzureFixture();
@@ -158,7 +197,7 @@ public sealed class AzureDevOpsClientTests
         Assert.Equal(new DateTimeOffset(2025, 3, 4, finishHour!.Value, 0, 0, TimeSpan.Zero), deployment.Finished);
     }
 
-    private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null) : HttpMessageHandler
+    private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null, bool monorepoBuild = false) : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -224,14 +263,14 @@ public sealed class AzureDevOpsClientTests
                 case "git/repositories/api/pullRequests/7/iterations/2/changes":
                     Assert.Equal("0", query["$compareTo"]);
                     return query["$skip"] == "0"
-                        ? Json("""{"changeEntries":[{"item":{"objectId":"new","originalObjectId":"old"},"changeType":"edit"}],"nextSkip":100,"nextTop":100}""")
-                        : Json("""{"changeEntries":[{"item":{"objectId":"added"},"changeType":"add"}],"nextSkip":0,"nextTop":0}""");
+                        ? Json("""{"changeEntries":[{"item":{"objectId":"new","originalObjectId":"old","path":"/src/backend/api.cs"},"changeType":"edit"}],"nextSkip":100,"nextTop":100}""")
+                        : Json("""{"changeEntries":[{"item":{"objectId":"added","path":"/src/frontend/app.js"},"changeType":"add"}],"nextSkip":0,"nextTop":0}""");
                 case "git/repositories/api/blobs/old":
                     return Raw("same\nbefore\n");
                 case "git/repositories/api/blobs/new":
                     return Raw("same\nafter\n");
                 case "git/repositories/api/blobs/added":
-                    return Raw("a\nb\n");
+                    return Raw(monorepoBuild ? "a\n" : "a\nb\n");
                 case "git/repositories":
                     rows = """
                         {"id":"api","name":"API"},{"id":"web","name":"Web"},
@@ -300,7 +339,9 @@ public sealed class AzureDevOpsClientTests
                             {"id":41,"repository":{"id":"api","type":"TfsGit"}},
                             {"id":42,"repository":{"id":"api","type":"TfsGit"},"finishTime":"2025-03-16T08:00:00Z","sourceBranch":"refs/heads/main","sourceVersion":"descendant"}
                             """
-                        : "";
+                        : monorepoBuild
+                            ? """{"id":45,"repository":{"id":"api","type":"TfsGit"},"definition":{"name":"pipeline web"},"startTime":"2025-03-04T08:00:00Z","finishTime":"2025-03-04T09:00:00Z"}"""
+                            : "";
                     if (includeInactive)
                         rows += ids.Count > 0
                             ? """,{"id":43,"repository":{"id":"maintenance","type":"TfsGit"}}"""

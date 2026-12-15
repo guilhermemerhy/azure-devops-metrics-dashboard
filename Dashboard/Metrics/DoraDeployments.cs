@@ -10,7 +10,7 @@ public static class DoraDeployments
         bool IsRemediation(Deployment deploy) => deploy.Succeeded && deploy.SourceBranch is { } branch
             && prefixes.Any(prefix => branch.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
-        foreach (var group in deployments.GroupBy(d => (d.RepositoryId?.ToUpperInvariant(), d.PipelineId, d.EnvironmentId)))
+        foreach (var group in deployments.GroupBy(d => (d.RepositoryId?.ToUpperInvariant(), d.PipelineId, d.EnvironmentId, d.Layer)))
         {
             var canCorrelate = group.Key.Item1 is not null && group.Key.PipelineId is not null;
             Deployment? nextSuccess = null;

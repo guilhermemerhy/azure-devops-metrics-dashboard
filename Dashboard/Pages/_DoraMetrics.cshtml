@@ -15,19 +15,14 @@
             DoraDeployments.RecoveryLevel(totals.RecoveryHours))
     };
 }
-<section class="overview analysis-section" id="dora" aria-labelledby="dora-title">
-    <div class="section-heading">
-        <div><h2 id="dora-title">DORA</h2><p>Velocidade e estabilidade das entregas em produção. As faixas são referências do preview.</p></div>
-    </div>
     <div class="dora-grid">
         @foreach (var (label, value, detail, level) in cards)
         {
             <article class="panel card">
                 <span class="meta dora-level" data-level="@level">@level</span>
-                <h3>@label</h3>
+                <h4>@label</h4>
                 <strong>@value</strong>
                 <p>@detail</p>
             </article>
         }
     </div>
-</section>

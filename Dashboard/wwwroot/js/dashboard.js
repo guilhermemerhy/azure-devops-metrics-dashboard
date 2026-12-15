@@ -17,6 +17,7 @@
         changeFailureRate: "%", recoveryHours: " h", averagePickupHours: " h"
     };
     const color = "#51647f";
+    const layerColors = { Frontend: "#335eea", Backend: "#087c64", Outros: "#75549b" };
     Chart.defaults.font.family = 'Inter, system-ui, "Segoe UI", sans-serif';
     Chart.defaults.font.size = 11;
     Chart.defaults.color = color;
@@ -66,16 +67,17 @@
         type: "line",
         data: {
             labels: data.trend.map(row => row.label),
-            datasets: [{
+            datasets: data.layers.map(layer => ({
+                label: layer.name,
                 data: [],
-                fill: true,
-                borderColor: "#335eea",
-                backgroundColor: "rgba(51, 94, 234, 0.10)",
+                fill: data.layers.length === 1,
+                borderColor: layerColors[layer.name],
+                backgroundColor: layerColors[layer.name] + "1a",
                 borderWidth: 2,
                 tension: 0.25,
                 pointRadius: data.trend.length > 30 ? 0 : 3,
-                pointBackgroundColor: "#335eea"
-            }]
+                pointBackgroundColor: layerColors[layer.name]
+            }))
         },
         options: {
             responsive: true,
@@ -86,9 +88,9 @@
                 y: { beginAtZero: true, grid: { color: "#eaf0f8" }, ticks: { precision: 0 } }
             },
             plugins: {
-                legend: { display: false },
+                legend: { display: data.layers.length > 1, labels: { usePointStyle: true } },
                 tooltip: { callbacks: { label: item =>
-                    (selector.value === "deploymentsPerDay" ? frequencyFormat : format).format(item.parsed.y)
+                    item.dataset.label + ": " + (selector.value === "deploymentsPerDay" ? frequencyFormat : format).format(item.parsed.y)
                     + (units[selector.value] ?? "") } }
             }
         }
@@ -96,7 +98,9 @@
 
     const update = () => {
         const key = selector.value;
-        trend.data.datasets[0].data = data.trend.map(row => row.values[key]);
+        trend.data.datasets.forEach((dataset, index) => {
+            dataset.data = data.layers[index].trend.map(values => values[key]);
+        });
         trend.options.scales.y.ticks.precision = units[key] ? undefined : 0;
         trendCanvas.setAttribute("aria-label", "Tendência de " + selector.selectedOptions[0].text);
         trend.update();
@@ -112,7 +116,7 @@
                 labels: data.rank.map(row => row.name),
                 datasets: [{
                     data: data.rank.map(row => row.pushes),
-                    backgroundColor: "#4b6ee6",
+                    backgroundColor: data.rank.map(row => layerColors[row.layer]),
                     borderRadius: 4,
                     maxBarThickness: 15
                 }]

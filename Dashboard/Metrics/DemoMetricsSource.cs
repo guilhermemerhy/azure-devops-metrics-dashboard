@@ -4,13 +4,16 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
 {
     private static readonly Repository[] Repositories =
     [
-        new("commerce-api", "commerce-api"), new("web-storefront", "web-storefront"),
-        new("payments-service", "payments-service"), new("infra-platform", "infra-platform"),
+        new("commerce-api", "commerce-api"), new("commerce-web", "commerce-web"),
+        new("portal", "portal", new("portal", MetricLayer.Outros, new()
+        {
+            Paths = new() { ["/src/frontend"] = MetricLayer.Frontend, ["/src/backend"] = MetricLayer.Backend }
+        })), new("infra-platform", "infra-platform"),
         new("shared-libs", "shared-libs"), new("data-pipelines", "data-pipelines")
     ];
     private static readonly string[] OpenTitles =
     [
-        "Validar cupons no checkout", "Melhorar a busca no catálogo", "Ajustar retentativas de pagamento",
+        "Validar cupons no checkout", "Melhorar a busca no catálogo", "Ajustar a navegação do portal",
         "Revisar limites da infraestrutura", "Atualizar bibliotecas de autenticação", "Corrigir carga incremental"
     ];
     private static readonly string[] Authors = ["Ana Ribeiro", "Bruno Costa", "Camila Alves", "Diego Santos"];
@@ -36,6 +39,9 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
             for (var index = 0; index < Repositories.Length; index++)
             {
                 var repo = Repositories[index].Id;
+                var monorepo = Repositories[index].Scope is { IsMonorepo: true };
+                MetricLayer? PipelineLayer(int sequence) => !monorepo ? null
+                    : sequence % 2 == 0 ? MetricLayer.Frontend : MetricLayer.Backend;
                 var intensity = weekday ? random.Next(3, 10) : random.Next(0, 4);
                 var activity = Math.Max(0, intensity - index);
                 for (var i = 0; i < activity && day.AddHours(8 + i) <= now; i++)
@@ -56,7 +62,7 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                         var completed = !open;
                         var author = (ordinal + index + i) % Authors.Length;
                         var reviewer = (author + 1 + (ordinal + i) % (Authors.Length - 1)) % Authors.Length;
-                        prs.Add(new(repo, created, open ? null : closed, open ? "active" : "completed",
+                        var pr = new PullRequest(repo, created, open ? null : closed, open ? "active" : "completed",
                             detail.Next(8, 520), branch, LeadTimeHours: completed && DoraLeadTime.IsProductionBranch(branch)
                                 && closed.AddHours(leadTime) <= now ? leadTime : null, ReviewHours: completed ? review : null,
                             PickupHours: completed ? Math.Min((closed - created).TotalHours, detail.Next(1, 31)) : null,
@@ -64,7 +70,14 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                                 Authors[author],
                                 i % 3 == 0 ? [] : [Authors[reviewer]], null) : null,
                             CompletedDetails: completed ? new(ordinal * 100 + index * 10 + i, OpenTitles[index], Authors[author],
-                                null, [new(Authors[reviewer], Authors[reviewer])]) : null));
+                                null, [new(Authors[reviewer], Authors[reviewer])]) : null, Layer: PipelineLayer(ordinal + i));
+                        if (monorepo && (ordinal + i) % 5 == 0)
+                        {
+                            prs.Add(pr with { Layer = MetricLayer.Frontend });
+                            prs.Add(pr with { Layer = MetricLayer.Backend, LinesChanged = pr.LinesChanged / 2 });
+                        }
+                        else
+                            prs.Add(pr);
                     }
                 }
                 for (var i = 0; i < (activity + 1) / 2; i++)
@@ -72,14 +85,16 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
                     var start = day.AddHours(8 + i);
                     var finish = start.AddMinutes(random.Next(4 + index, 14 + index * 2));
                     if (finish <= now)
-                        builds.Add(new(repo, start, finish));
+                        builds.Add(new(repo, start, finish, PipelineLayer(ordinal + i)));
                 }
                 if (weekday && activity > 0 && random.Next(7) < 2 && day.AddHours(15) <= now)
                 {
-                    var release = new DeploymentDetails($"Release-{ordinal % 1000}-{index + 1}", $"Entrega {repo}", "PRD", null);
+                    var layer = PipelineLayer(ordinal);
+                    var pipeline = monorepo ? 20 + (int)layer!.Value : index + 1;
+                    var release = new DeploymentDetails($"Release-{ordinal % 1000}-{index + 1}", $"Entrega {repo} {layer}".TrimEnd(), "PRD", null);
                     if ((ordinal + index) % 5 == 0)
-                        deployments.Add(new(repo, day.AddHours(11), Succeeded: false, PipelineId: index + 1, EnvironmentId: 1, Details: release));
-                    deployments.Add(new(repo, day.AddHours(15), PipelineId: index + 1, EnvironmentId: 1, Details: release));
+                        deployments.Add(new(repo, day.AddHours(11), Succeeded: false, PipelineId: pipeline, EnvironmentId: 1, Details: release, Layer: layer));
+                    deployments.Add(new(repo, day.AddHours(15), PipelineId: pipeline, EnvironmentId: 1, Details: release, Layer: layer));
                 }
             }
         }
