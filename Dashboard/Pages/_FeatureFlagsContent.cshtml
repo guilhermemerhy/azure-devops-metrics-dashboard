@@ -35,7 +35,7 @@
                 <legend>Boards</legend>
                 <input id="flag-board-search" data-snapshot-preserve type="search" autocomplete="off" aria-label="Buscar board" placeholder="Digite para buscar um board…" />
                 <div class="flag-board-actions">
-                    <button type="button" id="flag-board-all" aria-pressed="true">Todos</button>
+                    <button type="button" id="flag-board-all" aria-pressed="false">Todos</button>
                     <button type="button" id="flag-board-results" hidden></button>
                     <span id="flag-board-count" aria-live="polite"></span>
                 </div>
@@ -87,7 +87,7 @@
                                 <th scope="row">
                                     @if (candidate.Demand.Url is { } demandUrl)
                                     {
-                                        <a href="@demandUrl" class="flag-work-item"><span>#@candidate.Demand.Id</span> @candidate.Demand.Title</a>
+                                        <a href="@demandUrl" target="_blank" rel="noopener noreferrer" class="flag-work-item"><span>#@candidate.Demand.Id</span> @candidate.Demand.Title</a>
                                     }
                                     else
                                     {
@@ -99,7 +99,7 @@
                                 <td class="flag-parent">
                                     @if (candidate.Parent.Url is { } parentUrl)
                                     {
-                                        <a href="@parentUrl" class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</a>
+                                        <a href="@parentUrl" target="_blank" rel="noopener noreferrer" class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</a>
                                     }
                                     else
                                     {
@@ -140,7 +140,7 @@
                                 <th scope="row">
                                     @if (demand.Url is { } demandUrl)
                                     {
-                                        <a href="@demandUrl" class="flag-work-item"><span>#@demand.Id</span> @demand.Title</a>
+                                        <a href="@demandUrl" target="_blank" rel="noopener noreferrer" class="flag-work-item"><span>#@demand.Id</span> @demand.Title</a>
                                     }
                                     else
                                     {

@@ -70,7 +70,7 @@
                             }
                         </div>
                         <p id="repo-empty" role="status" hidden>Nenhum repositório encontrado.</p>
-                        <div class="repo-menu-footer"><span>Sem seleção = todos</span><button id="repo-clear" type="button">Limpar seleção</button></div>
+                        <div class="repo-menu-footer"><span>Sem seleção = todos</span><button id="repo-all" type="button" aria-pressed="false" disabled="@(Model.Repositories.Count == 0)">Todos</button></div>
                     </div>
                 </details>
             </div>

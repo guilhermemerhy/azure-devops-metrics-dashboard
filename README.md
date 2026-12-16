@@ -157,9 +157,9 @@ As duas listas excluem demandas em `Closed`, `Removed` ou nos estados de `Closed
 
 Os critérios ficam em `FeatureFlags` no appsettings: `WorkItemType`, `ClosedStates` e `DaysThreshold`. Você também pode usar `FeatureFlags__WorkItemType`, `FeatureFlags__ClosedStates__0` (outros estados em índices adicionais) e `FeatureFlags__DaysThreshold`. No modo demonstração a aba tem exemplos fictícios.
 
-O filtro **Boards** usa os times do projeto do Azure DevOps. Uma demanda entra nos boards cujas áreas configuradas correspondam a `System.AreaPath`, incluindo subáreas somente quando o time assim o configurar. Uma demanda em mais de um board não é duplicada. Pesquise por nome, marque vários boards ou use **Todos** para limpar a seleção. O filtro combina com **Responsável**, atualiza as duas listas, os cartões e o gráfico de dívida e fica na URL.
+O filtro **Boards** usa os times do projeto do Azure DevOps. Uma demanda entra nos boards cujas áreas configuradas correspondam a `System.AreaPath`, incluindo subáreas somente quando o time assim o configurar. Uma demanda em mais de um board não é duplicada. O botão **Todos** marca todos os boards, inclusive os ocultos pela busca. Se todos já estiverem marcados, desmarca todos e remove o filtro de board. O filtro combina com **Responsável**, atualiza as duas listas, os cartões e o gráfico de dívida e fica na URL.
 
-Deixe `FeatureFlags:Teams` vazio para listar todos os times (e incluir os itens sem board na visão **Todos**) ou especifique uma lista de nomes de times para carregar somente suas áreas. Por variáveis de ambiente, use `FeatureFlags__Teams__0`, `FeatureFlags__Teams__1` etc. Se o diretório de boards estiver indisponível, as listas gerais continuam disponíveis sem filtro por board.
+Deixe `FeatureFlags:Teams` vazio para listar todos os times (e incluir os itens sem board quando não houver seleção) ou especifique uma lista de nomes de times para carregar somente suas áreas. Por variáveis de ambiente, use `FeatureFlags__Teams__0`, `FeatureFlags__Teams__1` etc. Se o diretório de boards estiver indisponível, as listas gerais continuam disponíveis sem filtro por board.
 
 ## Compilar e testar
 

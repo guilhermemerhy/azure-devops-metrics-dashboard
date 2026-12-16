@@ -50,8 +50,9 @@
         const search = document.getElementById("flag-board-search");
         if (!search) return;
         const term = normalize(search.value.trim());
+        const options = boardOptions();
         let visible = 0, selected = 0;
-        for (const option of boardOptions()) {
+        for (const option of options) {
             option.hidden = !normalize(option.textContent).includes(term);
             if (!option.hidden) visible++;
             const checkbox = option.firstElementChild;
@@ -62,8 +63,8 @@
         results.hidden = !term || visible === 0;
         results.textContent = visible === 1 ? "Selecionar 1 resultado" : `Selecionar todos os ${format.format(visible)} resultados`;
         document.getElementById("flag-board-empty").hidden = visible !== 0;
-        document.getElementById("flag-board-all").setAttribute("aria-pressed", selected === 0);
-        document.getElementById("flag-board-count").textContent = selected === 0 ? "Todos os boards"
+        document.getElementById("flag-board-all").setAttribute("aria-pressed", selected === options.length);
+        document.getElementById("flag-board-count").textContent = selected === 0 ? "Sem filtro de board"
             : `${format.format(selected)} ${selected === 1 ? "board selecionado" : "boards selecionados"}`;
     }
 
@@ -86,8 +87,10 @@
         updateBoards();
     });
     document.addEventListener("click", event => {
-        if (event.target.id === "flag-board-all") selectedBoards.clear();
-        else if (event.target.id === "flag-board-results")
+        if (event.target.id === "flag-board-all") {
+            const ids = boardOptions().map(option => option.firstElementChild.value);
+            selectedBoards = new Set(ids.every(id => selectedBoards.has(id)) ? [] : ids);
+        } else if (event.target.id === "flag-board-results")
             for (const option of boardOptions().filter(option => !option.hidden))
                 selectedBoards.add(option.firstElementChild.value);
         else return;
