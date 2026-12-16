@@ -69,10 +69,10 @@ public sealed partial class AzureDevOpsClient
             BuildDto? build = null;
             if (releaseArtifacts.TryGetValue(attempt.Release?.Id ?? 0, out var artifact))
                 byId.TryGetValue(artifact.BuildId, out build);
-            var repository = build?.Repository is { Type: "TfsGit" } git ? git.Id : null;
-            if (repository is not null && inactiveIds.Contains(repository))
+            var git = build?.Repository is { Type: "TfsGit" } repo ? repo : null;
+            if (git is not null && (inactiveIds.Contains(git.Id) || (git.Name is not null && _excludedRepositories.Contains(git.Name))))
                 continue;
-            deployments.Add((attempt.Id, new(repository, finished, build?.SourceBranch, build?.SourceVersion,
+            deployments.Add((attempt.Id, new(git?.Id, finished, build?.SourceBranch, build?.SourceVersion,
                 succeeded, attempt.ReleaseDefinition?.Id, attempt.DefinitionEnvironmentId,
                 new(attempt.Release?.Name, attempt.ReleaseDefinition?.Name, attempt.ReleaseEnvironment?.Name,
                     attempt.Release?.Id is > 0 and var releaseId

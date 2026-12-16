@@ -1,6 +1,8 @@
+using Microsoft.Extensions.Options;
+
 namespace Dashboard.Metrics;
 
-public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
+public sealed class DemoMetricsSource(TimeProvider clock, IOptions<AzureDevOpsOptions> options) : IMetricsSource
 {
     private static readonly Repository[] Repositories =
     [
@@ -14,9 +16,12 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
         "Revisar limites da infraestrutura", "Atualizar bibliotecas de autenticação", "Corrigir carga incremental"
     ];
     private static readonly string[] Authors = ["Ana Ribeiro", "Bruno Costa", "Camila Alves", "Diego Santos"];
+    private readonly HashSet<string> excluded = options.Value.RepositoryExclusions();
 
     public Task<IReadOnlyList<Repository>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<Repository>>(Repositories);
+        Task.FromResult<IReadOnlyList<Repository>>(Repositories.Where(IsMonitored).ToArray());
+
+    private bool IsMonitored(Repository repo) => !excluded.Contains(repo.Id) && !excluded.Contains(repo.Name);
 
     public Task<SourceData> LoadAsync(MetricsQuery query, CancellationToken cancellationToken)
     {
@@ -36,6 +41,7 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
             for (var index = 0; index < Repositories.Length; index++)
             {
                 var repo = Repositories[index].Id;
+                if (!IsMonitored(Repositories[index])) continue;
                 var hasFrontend = Repositories[index].HasFrontend;
                 string Pipeline(int sequence) => hasFrontend && sequence % 2 == 0 ? "Angular" : "API";
                 var intensity = weekday ? random.Next(3, 10) : random.Next(0, 4);
@@ -102,6 +108,9 @@ public sealed class DemoMetricsSource(TimeProvider clock) : IMetricsSource
             new("portal", "master", 3, now.AddDays(-2), now.AddDays(-4), null),
             new("infra-platform", "main", 4, now.AddDays(-12), null, null)
         ];
-        return Task.FromResult(new SourceData(Repositories, prs, pushes, builds, deployments, PendingProduction: pending));
+        var monitored = Repositories.Where(IsMonitored).ToArray();
+        return Task.FromResult(new SourceData(monitored, prs, pushes, builds, deployments,
+            ProductionEnvironmentFound: monitored.Length > 0,
+            PendingProduction: pending.Where(row => monitored.Any(repo => repo.Id == row.RepositoryId)).ToArray()));
     }
 }

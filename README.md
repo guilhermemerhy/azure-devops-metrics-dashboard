@@ -31,6 +31,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
   --env AzureDevOps__DemoMode=false \
   --env AzureDevOps__Organization=minha-organizacao \
   --env 'AzureDevOps__Project=Meu Projeto' \
+  --env 'AZURE_DEVOPS_EXCLUDED_REPOSITORIES=repo-antigo,repo-arquivado' \
   azure-devops-metrics-dashboard
 ```
 
@@ -65,6 +66,18 @@ Para usar apenas um nome via variáveis, defina o segundo valor como vazio. Para
 A conta do PAT também precisa ter acesso ao projeto, aos repositórios, aos pipelines e aos ambientes consultados. O app não tem login próprio: não o exponha em rede sem autenticação e controle de acesso à frente dele.
 
 O dashboard ignora repositórios que o Azure DevOps marca como desabilitados (`isDisabled`) ou em manutenção (`isInMaintenance`).
+
+Para deixar outros repositórios fora do monitoramento, configure `AzureDevOps__ExcludedRepositories__0`, `AzureDevOps__ExcludedRepositories__1` etc., ou use `AZURE_DEVOPS_EXCLUDED_REPOSITORIES` com nomes ou IDs separados por vírgulas ou ponto e vírgula. As duas formas podem ser combinadas. A comparação é exata, sem distinguir maiúsculas e minúsculas, e ignora espaços nas extremidades de cada entrada. Por padrão, a lista está vazia.
+
+Exemplo no bloco `env` do contêiner no Kubernetes:
+
+```yaml
+env:
+  - name: AZURE_DEVOPS_EXCLUDED_REPOSITORIES
+    value: "repo-antigo;repo-arquivado"
+```
+
+Reinicie a aplicação após alterar as variáveis. Os repositórios excluídos não aparecem no filtro nem nas métricas, incluindo deploys que puderem ser associados a eles. Listagens gerais da API ainda podem devolver registros desses repositórios; eles são descartados antes da coleta de detalhes por repositório.
 
 ### Carregamento e cache
 

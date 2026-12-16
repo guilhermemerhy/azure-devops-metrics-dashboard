@@ -25,6 +25,7 @@ builder.Services.AddOptions<PullRequestGoalOptions>()
     .ValidateOnStart();
 builder.Services.AddOptions<AzureDevOpsOptions>()
     .BindConfiguration("AzureDevOps")
+    .PostConfigure(options => options.AddRepositoryExclusions(builder.Configuration["AZURE_DEVOPS_EXCLUDED_REPOSITORIES"]))
     .Validate(o => o.MaxConcurrency is >= 1 and <= 32 && o.CacheMinutes is >= 0 and <= 60,
         "Configure AzureDevOps:MaxConcurrency entre 1 e 32 e AzureDevOps:CacheMinutes entre 0 e 60.")
     .Validate(o => o.RefreshMinutes is >= 1 and <= 60, "Configure AzureDevOps:RefreshMinutes entre 1 e 60.")

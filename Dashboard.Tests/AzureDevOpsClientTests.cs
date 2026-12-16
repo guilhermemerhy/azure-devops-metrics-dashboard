@@ -170,6 +170,42 @@ public sealed class AzureDevOpsClientTests
     }
 
     [Fact]
+    public async Task ExcludesConfiguredRepositoriesFromCachedDashboardAndBackgroundCollection()
+    {
+        using var handler = new AzureFixture(includeInactive: true, monorepoBuild: true, frontendFolder: true,
+            pendingProduction: true, apiName: "Legacy API");
+        using var http = new HttpClient(handler);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        AzureDevOpsOptions Settings() => new() { Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"] };
+        var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week,
+            new HashSet<string>());
+        var original = await new AzureDevOpsClient(http, Options.Create(Settings()), cache).LoadAsync(query, CancellationToken.None);
+        Assert.Contains(original.Repositories, repo => repo.Id == "api");
+        Assert.NotEmpty(original.Deployments);
+        handler.Paths.Clear();
+
+        var settings = Settings();
+        settings.ExcludedRepositories = [" Legacy API "];
+        settings.AddRepositoryExclusions(" ; legacy api, Unknown ; ");
+        Assert.True(settings.RepositoryExclusions().SetEquals(["legacy api", "unknown"]));
+        var source = new AzureDevOpsClient(http, Options.Create(settings), cache);
+        var data = await source.LoadAsync(query, CancellationToken.None);
+        Assert.Equal("web", Assert.Single(await source.GetRepositoriesAsync(CancellationToken.None)).Id);
+        Assert.Equal("web", Assert.Single(data.Repositories).Id);
+        Assert.Empty(data.PullRequests);
+        Assert.Empty(data.Pushes);
+        Assert.Empty(data.Builds);
+        Assert.Empty(data.Deployments);
+        Assert.False(data.ProductionEnvironmentFound);
+
+        var background = await source.CollectAsync(query, _ => { }, CancellationToken.None);
+        Assert.Equal("web", Assert.Single(background.PendingProduction!).RepositoryId);
+        Assert.Empty(background.Deployments);
+        Assert.DoesNotContain(handler.Paths, path => path.Contains("/repositories/api/"));
+    }
+
+    [Fact]
     public async Task ReusesCompletedPrDetailsAndCommitComparisonAcrossDateWindows()
     {
         using var handler = new AzureFixture();
@@ -338,7 +374,7 @@ public sealed class AzureDevOpsClientTests
 
     private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null,
         bool monorepoBuild = false, bool? frontendFolder = null, bool pendingProduction = false,
-        bool frontendLookupUnavailable = false) : HttpMessageHandler
+        bool frontendLookupUnavailable = false, string apiName = "API") : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -459,6 +495,7 @@ public sealed class AzureDevOpsClientTests
                         """;
                     if (frontendFolder.HasValue || frontendLookupUnavailable)
                         rows = rows.Replace("\"name\":\"API\"", "\"name\":\"API\",\"defaultBranch\":\"refs/heads/team/main\"", StringComparison.Ordinal);
+                    rows = rows.Replace("\"name\":\"API\"", "\"name\":" + JsonSerializer.Serialize(apiName), StringComparison.Ordinal);
                     break;
                 case "git/repositories/api/items":
                     if (frontendLookupUnavailable)
@@ -547,7 +584,7 @@ public sealed class AzureDevOpsClientTests
                     if (includeInactive)
                         rows += ids.Count > 0
                             ? """,{"id":43,"repository":{"id":"maintenance","type":"TfsGit"}}"""
-                            : """{"id":44,"repository":{"id":"off","type":"TfsGit"},"startTime":"2025-03-04T08:00:00Z","finishTime":"2025-03-04T09:00:00Z"}""";
+                            : (rows.Length == 0 ? "" : ",") + """{"id":44,"repository":{"id":"off","type":"TfsGit"},"startTime":"2025-03-04T08:00:00Z","finishTime":"2025-03-04T09:00:00Z"}""";
                     break;
                 default:
                     throw new InvalidOperationException("Endpoint inesperado: " + path);

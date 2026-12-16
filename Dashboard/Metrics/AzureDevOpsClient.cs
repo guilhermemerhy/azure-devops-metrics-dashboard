@@ -13,6 +13,10 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
 {
     private const int PageSize = 100;
     private readonly AzureDevOpsOptions _settings = options.Value;
+    private readonly HashSet<string> _excludedRepositories = options.Value.RepositoryExclusions();
+
+    private bool IsMonitored(GitRepository repo) =>
+        !repo.IsInactive && !_excludedRepositories.Contains(repo.Id) && !_excludedRepositories.Contains(repo.Name);
 
     private Task<List<GitRepository>> LoadRepositoryCatalog(CancellationToken token) =>
         Cached(("repositories", OrganizationUrl, _settings.Project.Trim()),
@@ -20,7 +24,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
 
     public async Task<IReadOnlyList<Repository>> GetRepositoriesAsync(CancellationToken cancellationToken)
     {
-        var active = (await LoadRepositoryCatalog(cancellationToken)).Where(r => !r.IsInactive).ToArray();
+        var active = (await LoadRepositoryCatalog(cancellationToken)).Where(IsMonitored).ToArray();
         var detected = await DetectFrontend(active, cancellationToken);
         return active.Select((r, i) => new Repository(r.Id, r.Name, detected[i] == true, detected[i] is null)).ToArray();
     }
@@ -28,7 +32,8 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     public Task<SourceData> LoadAsync(MetricsQuery query, CancellationToken cancellationToken) =>
         Cached(("dashboard", OrganizationUrl, _settings.Project.Trim(), query.From, query.To,
             JsonSerializer.Serialize(query.RepositoryIds.Order(StringComparer.Ordinal)),
-            JsonSerializer.Serialize(_settings.ProductionEnvironments)), () => LoadUncachedAsync(query, cancellationToken));
+            JsonSerializer.Serialize(_settings.ProductionEnvironments),
+            JsonSerializer.Serialize(_excludedRepositories.Order(StringComparer.OrdinalIgnoreCase))), () => LoadUncachedAsync(query, cancellationToken));
 
     private async Task<T> Cached<T>(object key, Func<Task<T>> load)
     {
@@ -106,10 +111,14 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         Action<SourceData>? publishBasic = null)
     {
         var catalog = await LoadRepositoryCatalog(cancellationToken);
-        var active = catalog.Where(r => !r.IsInactive).ToArray();
+        var active = catalog.Where(IsMonitored).ToArray();
         var repositories = active.Select(r => new Repository(r.Id, r.Name)).ToArray();
-        var inactiveIds = catalog.Where(repo => repo.IsInactive).Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var monitoredIds = active.Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var inactiveIds = catalog.Where(repo => !monitoredIds.Contains(repo.Id)).Select(repo => repo.Id)
+            .Concat(_excludedRepositories).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var selected = repositories.Where(r => query.IncludesRepository(r.Id)).ToArray();
+        if (selected.Length == 0 && _excludedRepositories.Count > 0)
+            return new SourceData(repositories, [], [], [], [], ProductionEnvironmentFound: false);
         if (!query.IncludesAllRepositories && selected.Length != query.RepositoryIds.Count)
             return new SourceData(repositories, [], [], [], []);
         var singleRepositoryId = !query.IncludesAllRepositories && selected.Length == 1 ? selected[0].Id : null;
@@ -161,7 +170,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             pushes.Result,
             buildRuns.Select(b => backendOnly.Contains(b.RepositoryId) ? b with { Layer = MetricLayer.Backend } : b).ToArray(),
             deployments,
-            releases.Result.Length > 0);
+            _excludedRepositories.Count > 0 ? deployments.Length > 0 : releases.Result.Length > 0);
         publishBasic?.Invoke(basic);
         var leadTimes = DoraLeadTime.MeasureAsync(basic.PullRequests, deployments, query,
             BuildContainsCommit, cancellationToken, _settings.MaxConcurrency);
@@ -345,7 +354,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     private sealed record ReviewerDto(string? Id, string? DisplayName, int? Vote, bool? IsContainer);
     private sealed record ForkDto(GitRepository? Repository);
     private sealed record PushDto(int PushId, DateTimeOffset Date);
-    private sealed record BuildRepository(string Id, string Type);
+    private sealed record BuildRepository(string Id, string Type, string? Name);
     private sealed record BuildDefinition(string? Name);
     private sealed record BuildDto(int Id, BuildRepository? Repository, DateTimeOffset? StartTime, DateTimeOffset? FinishTime,
         string? SourceBranch, string? SourceVersion, BuildDefinition? Definition);

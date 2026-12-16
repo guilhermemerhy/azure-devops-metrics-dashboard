@@ -34,7 +34,8 @@ public sealed partial class AzureDevOpsClient
     private async Task<Dictionary<string, Deployment>> LoadLatestProduction(List<BuildDto> builds,
         HashSet<string> inactiveIds, CancellationToken token)
     {
-        var key = ("production-history", ReleaseScope, JsonSerializer.Serialize(_settings.ProductionEnvironments));
+        var key = ("production-history", ReleaseScope, JsonSerializer.Serialize(_settings.ProductionEnvironments),
+            JsonSerializer.Serialize(inactiveIds.Order(StringComparer.OrdinalIgnoreCase)));
         var locked = false;
         try
         {

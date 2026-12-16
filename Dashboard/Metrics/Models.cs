@@ -61,8 +61,19 @@ public sealed class AzureDevOpsOptions
     public string Organization { get; set; } = "";
     public string Project { get; set; } = "";
     public string[] ProductionEnvironments { get; set; } = [];
+    public string[] ExcludedRepositories { get; set; } = [];
     public int CacheMinutes { get; set; } = 5;
     public int MaxConcurrency { get; set; } = 8;
     public int RefreshMinutes { get; set; } = 5;
     public string[] FrontendFolders { get; set; } = ["Angular"];
+
+    internal HashSet<string> RepositoryExclusions() => ExcludedRepositories
+        .Select(value => value.Trim()).Where(value => value.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    internal void AddRepositoryExclusions(string? values)
+    {
+        if (values is not null)
+            ExcludedRepositories = ExcludedRepositories.Concat(values.Split([',', ';'],
+                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)).ToArray();
+    }
 }
