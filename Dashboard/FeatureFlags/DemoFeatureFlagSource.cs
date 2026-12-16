@@ -12,7 +12,7 @@ public sealed class DemoFeatureFlagSource(TimeProvider clock) : IFeatureFlagSour
             new(516, workItemType, "Ativar novo painel de operações", "Active", 466, null, null, null, "Bruno Costa", Tags: "featureFlags", CreatedAt: now.AddDays(-94)),
             new(552, workItemType, "Exibir o rastreio de pedidos na conta", "Closed", 501, null, null, null),
             new(590, workItemType, "Migrar notificações de estoque", "Active", 570, null, null, null),
-            new(614, workItemType, "Habilitar alertas de atraso na entrega", "Active", null, null, null, null, "Camila Alves", Tags: "featureFlags", CreatedAt: now.AddDays(-41)),
+            new(614, workItemType, "Habilitar alertas de atraso na entrega", "Active", null, null, null, null, "Camila Alves", CreatedAt: now.AddDays(-41), Description: "<p>Controlar a ativação com uma <strong>Flag</strong>.</p>"),
             new(621, workItemType, "Testar Feature Flags no fluxo de cupons", "New", null, null, null, null, CreatedAt: now.AddDays(-9)),
             new(630, workItemType, "Novo seletor de frete", "Active", 305, null, null, null, "Ana Ribeiro", Tags: "featureFlags", CreatedAt: now.AddDays(-55)),
             new(633, workItemType, "Feature Flag de autenticação", "Closed", null, now.AddDays(-35), null, null, CreatedAt: now.AddDays(-65)),

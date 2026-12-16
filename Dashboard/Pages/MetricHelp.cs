@@ -31,7 +31,7 @@ internal sealed record MetricHelp(string Label, string Description)
         "waiting" => new("Dias sem publicar em PRD", "Dias corridos em UTC desde o primeiro commit pendente posterior ao último deploy bem-sucedido. Sem deploy registrado, conta desde o commit mais antigo da branch. O cartão mostra a maior espera entre os repositórios."),
         "pendingCommit" => new("Primeiro commit sem deploy posterior", "A data do commit pendente mais antigo feito depois do último deploy bem-sucedido em PRD. Se não há deploy registrado, usa o primeiro commit da branch."),
         "lastDeploy" => new("Último deploy em PRD", "Data do último deploy clássico bem-sucedido em produção associado ao repositório. É uma referência, não o início da contagem de dias de espera."),
-        "flagCriteria" => new("Critério de inclusão", "Inclui o tipo de demanda configurado quando o título ou uma tag indica Feature Flag, como featureFlags, feature flag ou FF."),
+        "flagCriteria" => new("Critério de inclusão", "Procura Flag no título, nas tags e no texto visível da descrição do tipo de demanda configurado. Aceita formas como Flags, FeatureFlag, flag-x e FF, sem distinguir maiúsculas ou acentos."),
         "activeFlags" => new("Flags ativas", "Conta as demandas de Feature Flag no recorte que não estão em Closed, Removed ou outro estado final configurado. Não indica ativação no código."),
         "flagAge" => new("Idade da flag", "Dias completos desde a criação da demanda; se a data não estiver disponível, a idade não é exibida."),
         "averageFlagAge" => new("Idade média das flags", "Média em dias desde a criação das demandas de Feature Flag abertas com data de criação válida no recorte."),

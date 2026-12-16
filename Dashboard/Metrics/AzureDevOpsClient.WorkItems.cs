@@ -22,7 +22,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
 
         while (true)
         {
-            var statement = FormattableString.Invariant($"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = '{escapedType}' AND ([System.Tags] CONTAINS 'feature' OR [System.Tags] CONTAINS 'ff' OR [System.Title] CONTAINS 'feature' OR [System.Title] CONTAINS 'ff') AND [System.Id] > {lastId} ORDER BY [System.Id] ASC");
+            var statement = FormattableString.Invariant($"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = '{escapedType}' AND [System.Id] > {lastId} ORDER BY [System.Id] ASC");
             var page = await PostJson<WorkItemQueryDto>(wiql, new { query = statement }, cancellationToken);
             var references = page.WorkItems ?? [];
             var ids = references.OfType<WorkItemReference>().Select(item => item.Id).ToArray();
@@ -111,7 +111,7 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         return new(dto.Id, Text("System.WorkItemType") ?? "", Text("System.Title") ?? "", Text("System.State") ?? "",
             parent, Date("Microsoft.VSTS.Common.ClosedDate"), Date("Microsoft.VSTS.Common.StateChangeDate"),
             $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}", assignedTo, parentLink is not null, Text("System.Tags"),
-            Date("System.CreatedDate"), Text("System.AreaPath"));
+            Date("System.CreatedDate"), Text("System.AreaPath"), Text("System.Description"));
     }
 
     private sealed record WorkItemReference(int Id);

@@ -60,6 +60,22 @@ public sealed class FeatureFlagReviewTests
     private static FlagWorkItem Item(int id, string type, string state, int? parent, DateTimeOffset? closed = null,
         DateTimeOffset? stateChanged = null) => new(id, type, $"Feature_Flags {id}", state, parent, closed, stateChanged, null);
 
+    [Theory]
+    [InlineData("Criar FLÁG", null, null, true)]
+    [InlineData("FeatureFlag", null, null, true)]
+    [InlineData("Usar FF", null, null, true)]
+    [InlineData("Outro assunto", "revisão;flag-x", null, true)]
+    [InlineData("Outro assunto", "revisão; FF", null, true)]
+    [InlineData("Outro assunto", null, "<div>Usar <b>Fl</b>&#225;gs</div>", true)]
+    [InlineData("Outro assunto", null, "<p>Usar uma</p><p>Flag</p>", true)]
+    [InlineData("Outro assunto", "office-ff", "<a href='flag-x'>Link</a><!-- Flag --><style>.flag{}</style>", false)]
+    [InlineData("Item flagged", "flagship", "<b>Flag</b>ged", false)]
+    public void MatchesFlagInTitleTagsOrVisibleDescription(string title, string? tags, string? description, bool expected)
+    {
+        var item = Item(1, "Demand", "Active", null) with { Title = title, Tags = tags, Description = description };
+        Assert.Equal(expected, FeatureFlagReview.IsFeatureFlag(item));
+    }
+
     [Fact]
     public void ListsOnlyOpenDemandsWithNoParentLink()
     {

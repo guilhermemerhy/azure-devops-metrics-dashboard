@@ -369,8 +369,12 @@ public sealed class AzureDevOpsClientTests
                     return Json("""{"values":[{"value":"Meu Projeto\\Comércio","includeChildren":true},{"value":"Meu Projeto\\Outro","includeChildren":false}]}""");
                 case "wit/wiql":
                     Assert.Equal(HttpMethod.Post, request.Method);
-                    var wiql = await request.Content!.ReadAsStringAsync(cancellationToken);
-                    Assert.Contains("[System.WorkItemType] = 'Demand'", wiql.Replace("\\u0027", "'", StringComparison.OrdinalIgnoreCase));
+                    using (var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)))
+                    {
+                        var wiql = body.RootElement.GetProperty("query").GetString();
+                        Assert.Contains("[System.WorkItemType] = 'Demand'", wiql);
+                        Assert.DoesNotContain("CONTAINS", wiql);
+                    }
                     return Json("""{"workItems":[{"id":5},{"id":6},{"id":7},{"id":8},null]}""");
                 case "wit/workitemsbatch":
                     Assert.Equal(HttpMethod.Post, request.Method);
@@ -383,7 +387,7 @@ public sealed class AzureDevOpsClientTests
                             5 => Json("""
                                 {"value":[
                                   {"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.Tags":"featureFlags","System.State":"Active","System.TeamProject":"Meu Projeto","System.AreaPath":"Meu Projeto\\Comércio\\Checkout","System.AssignedTo":{"displayName":"Ana Ribeiro"}},"relations":[{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
-                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Feature Flags B","System.State":"New","System.Parent":null,"System.AssignedTo":null},"relations":[null,{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
+                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand B","System.Description":"<p>Usar uma <strong>Fl&#225;g</strong>.</p>","System.State":"New","System.Parent":null,"System.AssignedTo":null},"relations":[null,{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
                                   {"id":7,"fields":null},{"id":8},null
                                 ]}
                                 """),

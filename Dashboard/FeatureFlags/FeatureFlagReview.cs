@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Dashboard.FeatureFlags;
@@ -13,7 +15,8 @@ public sealed class FeatureFlagsOptions
 
 public sealed record FlagWorkItem(int Id, string Type, string Title, string State, int? ParentId,
     DateTimeOffset? ClosedDate, DateTimeOffset? StateChangeDate, string? Url, string? AssignedTo = null,
-    bool HasParentLink = false, string? Tags = null, DateTimeOffset? CreatedAt = null, string? AreaPath = null);
+    bool HasParentLink = false, string? Tags = null, DateTimeOffset? CreatedAt = null, string? AreaPath = null,
+    string? Description = null);
 
 public sealed record FlagCandidate(FlagWorkItem Demand, FlagWorkItem Parent, DateTimeOffset ParentClosedAt, int DaysSinceClosed);
 
@@ -49,11 +52,25 @@ public static class FeatureFlagReview
     public static string Assignee(FlagWorkItem demand) =>
         string.IsNullOrWhiteSpace(demand.AssignedTo) ? "Não atribuído" : demand.AssignedTo;
 
-    private static readonly Regex FlagTitle = new(@"\b(?:feature[\s_-]*flags?|ff)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private const RegexOptions IgnoreCase = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    private static readonly Regex FlagText = new(@"(?<![\p{L}\p{N}])(?:feature[\s_-]*)?flags?(?![\p{L}\p{N}])", IgnoreCase);
+    private static readonly Regex Abbreviation = new(@"\bff\b", IgnoreCase);
+    private static readonly Regex Accents = new(@"\p{M}+");
+    private static readonly Regex Html = new(
+        """<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>[\s\S]*?</\1\s*>|<(?<block>/?(?:br|p|div|li|ul|ol|td|th|tr|h[1-6])\b)(?:"[^"]*"|'[^']*'|[^'">])*>|</?[a-z](?:"[^"]*"|'[^']*'|[^'">])*>""", IgnoreCase);
 
-    public static bool IsFeatureFlag(FlagWorkItem item) => FlagTitle.IsMatch(item.Title)
-        || (item.Tags ?? "").Split(';', StringSplitOptions.TrimEntries).Any(tag =>
-            FlagTitle.Match(tag) is { Success: true, Index: 0 } match && match.Length == tag.Length);
+    public static bool IsFeatureFlag(FlagWorkItem item)
+    {
+        var title = Normalize(item.Title);
+        if (Matches(title) || (item.Tags ?? "").Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(Normalize).Any(tag => FlagText.IsMatch(tag) || tag.Equals("ff", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        return item.Description is { Length: > 0 } html
+            && Matches(Normalize(WebUtility.HtmlDecode(Html.Replace(html, match => match.Groups["block"].Success ? " " : ""))));
+
+        static string Normalize(string text) => Accents.Replace(text.Normalize(NormalizationForm.FormD), "");
+        static bool Matches(string text) => FlagText.IsMatch(text) || Abbreviation.IsMatch(text);
+    }
 
     private static bool IsOpenFlagDemand(FlagWorkItem demand, FeatureFlagsOptions options, HashSet<string> closedStates) =>
         string.Equals(demand.Type, options.WorkItemType.Trim(), StringComparison.OrdinalIgnoreCase)
