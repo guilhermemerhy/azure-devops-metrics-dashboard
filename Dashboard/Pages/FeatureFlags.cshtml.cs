@@ -65,7 +65,7 @@ public sealed class FeatureFlagsModel(BackgroundMetrics source, TimeProvider clo
     public static string Assignee(FlagWorkItem demand) =>
         FeatureFlagReview.Assignee(demand);
 
-    public string Age(FlagWorkItem item) => FlagDebt.Age(item, Now) is { } days ? $"{days:N0} dias" : "—";
+    public int? Age(FlagWorkItem item) => FlagDebt.Age(item, Now);
 
     public string BoardIds(FlagWorkItem demand) => string.Join(',', (Boards ?? [])
         .Where(board => board.Matches(demand.AreaPath)).Select(board => board.Id));

@@ -66,7 +66,7 @@
     {
         <section class="panel repository-panel flag-panel" id="remocao" aria-labelledby="flag-queue-title">
             <div class="section-heading">
-                <div><h2 id="flag-queue-title">Lista de remoção de feature flags <partial name="_MetricHelp" model='"flagQueue"' /></h2><p>Demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
+                <div><h2 id="flag-queue-title">Lista de remoção de feature flags <partial name="_MetricHelp" model='"flagQueue"' /></h2><p>Por padrão, demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
                 <span class="meta" data-flag-count data-flag-noun="candidata" aria-live="polite">@IndexModel.Count(Model.Candidates.Count) @(Model.Candidates.Count == 1 ? "candidata" : "candidatas")</span>
             </div>
             @if (Model.Candidates.Count == 0)
@@ -77,14 +77,21 @@
             {
                 <p class="table-empty" data-flag-no-match hidden>Nenhuma candidata corresponde aos filtros.</p>
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="flag-queue-title">
-                    <table class="flag-table">
-                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Item pai</th>
-                            <th scope="col">Idade da flag <partial name="_MetricHelp" model='"flagAge"' /></th><th scope="col">Fechamento do pai (UTC)</th></tr></thead>
+                    <table class="flag-table" data-sort-param="ordem-remocao" data-sort-default="fechamento">
+                        <thead><tr>
+                            <th scope="col"><button type="button" data-sort="demanda" data-sort-type="number">Demanda</button></th>
+                            <th scope="col"><button type="button" data-sort="estado">Estado</button></th>
+                            <th scope="col"><button type="button" data-sort="responsavel">Responsável</button></th>
+                            <th scope="col"><button type="button" data-sort="pai" data-sort-type="number">Item pai</button></th>
+                            <th scope="col"><button type="button" data-sort="idade" data-sort-type="number">Idade da flag</button> <partial name="_MetricHelp" model='"flagAge"' /></th>
+                            <th scope="col" aria-sort="ascending"><button type="button" data-sort="fechamento" data-sort-type="date">Fechamento do pai (UTC)</button></th>
+                        </tr></thead>
                         <tbody>
                         @foreach (var candidate in Model.Candidates)
                         {
+                            var age = Model.Age(candidate.Demand);
                             <tr data-flag-boards="@Model.BoardIds(candidate.Demand)">
-                                <th scope="row">
+                                <th scope="row" data-sort-value="@candidate.Demand.Id">
                                     @if (candidate.Demand.Url is { } demandUrl)
                                     {
                                         <a href="@demandUrl" target="_blank" rel="noopener noreferrer" class="flag-work-item"><span>#@candidate.Demand.Id</span> @candidate.Demand.Title</a>
@@ -95,8 +102,8 @@
                                     }
                                 </th>
                                 <td><span class="flag-state">@candidate.Demand.State</span></td>
-                                <td data-flag-assignee>@FeatureFlagsModel.Assignee(candidate.Demand)</td>
-                                <td class="flag-parent">
+                                <td data-flag-assignee data-sort-value="@(candidate.Demand.AssignedTo?.Trim() ?? "")">@FeatureFlagsModel.Assignee(candidate.Demand)</td>
+                                <td class="flag-parent" data-sort-value="@candidate.Parent.Id">
                                     @if (candidate.Parent.Url is { } parentUrl)
                                     {
                                         <a href="@parentUrl" target="_blank" rel="noopener noreferrer" class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</a>
@@ -106,8 +113,8 @@
                                         <span class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</span>
                                     }
                                 </td>
-                                <td>@Model.Age(candidate.Demand)</td>
-                                <td><div class="closure">
+                                <td data-sort-value="@(age?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")">@(age is { } days ? $"{days:N0} dias" : "—")</td>
+                                <td data-sort-value="@candidate.ParentClosedAt.ToString("O")"><div class="closure">
                                     <time datetime="@candidate.ParentClosedAt.ToString("O")">@candidate.ParentClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time>
                                     <span class="flag-age">Há @candidate.DaysSinceClosed dias</span>
                                 </div></td>
@@ -131,13 +138,19 @@
             {
                 <p class="table-empty" data-flag-no-match hidden>Nenhuma demanda corresponde aos filtros.</p>
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="unparented-title">
-                    <table class="flag-table">
-                        <thead><tr><th scope="col">Demanda</th><th scope="col">Estado</th><th scope="col">Responsável</th><th scope="col">Idade da flag <partial name="_MetricHelp" model='"flagAge"' /></th></tr></thead>
+                    <table class="flag-table" data-sort-param="ordem-sem-pai" data-sort-default="demanda">
+                        <thead><tr>
+                            <th scope="col" aria-sort="ascending"><button type="button" data-sort="demanda" data-sort-type="number">Demanda</button></th>
+                            <th scope="col"><button type="button" data-sort="estado">Estado</button></th>
+                            <th scope="col"><button type="button" data-sort="responsavel">Responsável</button></th>
+                            <th scope="col"><button type="button" data-sort="idade" data-sort-type="number">Idade da flag</button> <partial name="_MetricHelp" model='"flagAge"' /></th>
+                        </tr></thead>
                         <tbody>
                         @foreach (var demand in Model.OpenWithoutParent)
                         {
+                            var age = Model.Age(demand);
                             <tr data-flag-boards="@Model.BoardIds(demand)">
-                                <th scope="row">
+                                <th scope="row" data-sort-value="@demand.Id">
                                     @if (demand.Url is { } demandUrl)
                                     {
                                         <a href="@demandUrl" target="_blank" rel="noopener noreferrer" class="flag-work-item"><span>#@demand.Id</span> @demand.Title</a>
@@ -148,8 +161,8 @@
                                     }
                                 </th>
                                 <td><span class="flag-state">@demand.State</span></td>
-                                <td data-flag-assignee>@FeatureFlagsModel.Assignee(demand)</td>
-                                <td>@Model.Age(demand)</td>
+                                <td data-flag-assignee data-sort-value="@(demand.AssignedTo?.Trim() ?? "")">@FeatureFlagsModel.Assignee(demand)</td>
+                                <td data-sort-value="@(age?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")">@(age is { } days ? $"{days:N0} dias" : "—")</td>
                             </tr>
                         }
                         </tbody>

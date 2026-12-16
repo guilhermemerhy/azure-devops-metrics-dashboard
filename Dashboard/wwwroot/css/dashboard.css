@@ -202,6 +202,12 @@ td { font-variant-numeric: tabular-nums; }
 .flag-table th, .flag-table td { padding: 13px 15px; }
 .flag-table tbody th, .flag-table tbody .flag-parent { white-space: normal; min-width: 165px; }
 .flag-table td:nth-child(3) { white-space: normal; }
+.flag-table [data-sort] { cursor: pointer; background: transparent; border: 0; border-radius: 4px; color: inherit; font: inherit; padding: 4px 2px; }
+.flag-table [data-sort]:hover, .flag-table [aria-sort] [data-sort] { color: var(--blue); }
+.flag-table [data-sort]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.flag-table [data-sort]::after { content: "↕" / ""; margin-inline-start: 5px; }
+.flag-table [aria-sort="ascending"] [data-sort]::after { content: "▲" / ""; }
+.flag-table [aria-sort="descending"] [data-sort]::after { content: "▼" / ""; }
 .flag-work-item { font-weight: 600; }
 .flag-work-item span { color: #3457ad; margin-right: 4px; font-size: 12px; }
 a.flag-work-item:hover { text-decoration: underline; }
