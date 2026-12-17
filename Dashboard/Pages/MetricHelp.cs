@@ -44,6 +44,8 @@ internal sealed record MetricHelp(string Label, string Description)
         "technologyDotNet" => new("Alvos .NET", "Lê os TFMs literais de projetos e Directory.Build.props na branch padrão. A tabela distingue alvos, SDK declarado em global.json e imagens base .NET em Dockerfiles. Isso não mede o SDK instalado nos servidores."),
         "technologyAngular" => new("Versões Angular", "Lê a faixa de @angular/core no package.json da raiz e das pastas Frontend configuradas. Quando encontra uma versão resolvida no package-lock.json correspondente, mostra também essa versão."),
         "technologySupport" => new("Fora de suporte", "Conta repositórios com pelo menos uma versão detectada cuja data de fim de suporte passou. .NET Framework e .NET Standard são separados; versões sem data conhecida não são classificadas como fora de suporte."),
+        "technologyPipelines" => new("Tipo de pipeline", "YAML: definição YAML ou arquivo azure-pipelines*.yml/yaml. Clássico: definição visual de build ou release clássico ligado a um build do repositório. Se ambos forem detectados, aparece YAML + Clássico. Sem pipeline indica que nenhum foi detectado."),
+        "technologyHosting" => new("Hospedagem", "Pela regra do inventário, sinais de Kubernetes em arquivos ou tarefas de deploy são classificados como Cloud (Kubernetes); sem sinais, como On-premise. Dockerfile sozinho não é sinal. Essa classificação não confirma a execução nem onde o cluster está hospedado."),
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
     };
 }

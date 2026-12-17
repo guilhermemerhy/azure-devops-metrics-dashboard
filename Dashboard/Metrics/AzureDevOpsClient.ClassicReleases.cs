@@ -131,6 +131,6 @@ public sealed partial class AzureDevOpsClient
     private sealed record ClassicReleaseReference(int Id, string? Name, string? Status);
     private sealed record ClassicRelease(int Id, ClassicArtifact[]? Artifacts);
     private sealed record ClassicArtifact(string? Type, bool IsPrimary, Dictionary<string, ClassicReference?>? DefinitionReference);
-    private sealed record ClassicReference(string? Id);
+    private sealed record ClassicReference(string? Id, string? Name = null);
     private sealed record BuildArtifact(string Project, int BuildId);
 }

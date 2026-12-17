@@ -27,6 +27,8 @@ public sealed partial class AzureDevOpsClient
                 .Select(pr => new TechnologyAnalysis.Merge(pr.SourceRefName, pr.TargetRefName, pr.CreationDate, pr.ClosedDate!.Value))
                 .ToArray(), StringComparer.OrdinalIgnoreCase);
 
+        var definitions = await LoadTechnologyDeliveryDefinitions(repositories.Select(repo => repo.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase), token);
         var rows = new RepositoryTechnology[repositories.Length];
         await Parallel.ForEachAsync(Enumerable.Range(0, repositories.Length), Parallelism(token), async (index, ct) =>
         {
@@ -35,18 +37,23 @@ public sealed partial class AzureDevOpsClient
                 new() { ["filter"] = "heads/" }, PageKind.Token, ct), ct);
             var branching = TechnologyAnalysis.Branching(repo.DefaultBranch, refs?.Select(row => row.Name).OfType<string>(),
                 merges is null ? null : merges.GetValueOrDefault(repo.Id) ?? []);
-            rows[index] = await LoadTechnologyManifests(repo, branching, settings, DateOnly.FromDateTime(now.UtcDateTime), ct);
+            rows[index] = await LoadTechnologyManifests(repo, branching, definitions, settings, DateOnly.FromDateTime(now.UtcDateTime), ct);
         });
         return rows;
     }
 
     private async Task<RepositoryTechnology> LoadTechnologyManifests(GitRepository repo, BranchingSignals branching,
-        TechnologyOptions settings, DateOnly today, CancellationToken token)
+        DeliveryDefinitions definitions, TechnologyOptions settings, DateOnly today, CancellationToken token)
     {
         var frameworks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sdks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var images = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var angular = new HashSet<TechnologyVersion>();
+        var builds = definitions.Builds[repo.Id];
+        var releases = definitions.Releases[repo.Id].ToArray();
+        var pipelineType = (builds.Any(build => build.Process?.Type == 2) ? PipelineType.Yaml : PipelineType.None)
+            | (releases.Length > 0 || builds.Any(build => build.Process?.Type == 1) ? PipelineType.Classic : PipelineType.None);
+        var kubernetes = releases.SelectMany(release => release.KubernetesSignals).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var files = await LoadRepositoryItems(repo, token);
         var incomplete = files is null;
         if (files is not null)
@@ -102,13 +109,38 @@ public sealed partial class AzureDevOpsClient
                     incomplete = true;
                 }
             }
+
+            var configuredPipelines = builds.Where(build => build.Process is { Type: 2, YamlFilename: not null })
+                .Select(build => "/" + build.Process!.YamlFilename!.TrimStart('/')).ToHashSet(StringComparer.Ordinal);
+            bool IsPipeline(string path) => configuredPipelines.Contains(path) || TechnologyAnalysis.IsPipelineYaml(path);
+            if (ordered.Any(IsPipeline))
+                pipelineType |= PipelineType.Yaml;
+            kubernetes.UnionWith(ordered.Where(TechnologyAnalysis.IsKubernetesConfig));
+            var deploymentFiles = ordered.Where(path => IsPipeline(path)
+                || TechnologyAnalysis.IsKubernetesManifestCandidate(path) && !TechnologyAnalysis.IsKubernetesConfig(path)).ToArray();
+            incomplete |= deploymentFiles.Length > settings.MaxOtherManifestsPerRepository;
+            foreach (var path in deploymentFiles.Take(settings.MaxOtherManifestsPerRepository))
+            {
+                if (await ReadManifest(repo, path, settings.MaxManifestBytes, token) is not { } content)
+                {
+                    incomplete = true;
+                    continue;
+                }
+                if (TechnologyAnalysis.IsKubernetesManifestCandidate(path) && TechnologyAnalysis.IsKubernetesManifest(content))
+                    kubernetes.Add(path);
+                if (IsPipeline(path))
+                    foreach (var task in TechnologyAnalysis.KubernetesPipelineTasks(content))
+                        kubernetes.Add($"{path}: {task}");
+            }
         }
         var url = $"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_git/{Uri.EscapeDataString(repo.Name)}";
         return new(repo.Id, repo.Name, url, branching,
             frameworks.Order().Select(value => TechnologyAnalysis.DotNetVersion(value, value, settings, today)).ToArray(),
             sdks.Order().Select(value => TechnologyAnalysis.DotNetVersion(value, value, settings, today)).ToArray(),
             images.Order().Select(value => TechnologyAnalysis.DotNetVersion(value, value[(value.IndexOf(':') + 1)..], settings, today)).ToArray(),
-            angular.OrderBy(version => version.Value).ToArray(), incomplete);
+            angular.OrderBy(version => version.Value).ToArray(), incomplete,
+            new(pipelineType, kubernetes.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+                definitions.Incomplete || releases.Any(release => release.Incomplete)));
     }
 
     private bool IsAngularManifest(string path) =>

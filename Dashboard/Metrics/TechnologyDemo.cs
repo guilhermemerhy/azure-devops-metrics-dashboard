@@ -11,17 +11,20 @@ internal static class TechnologyDemo
         RepositoryTechnology[] rows =
         [
             new("commerce", "commerce", null, new(BranchingModel.TrunkBased, "main", 0, 0, 0, 0, 3, 42, 95, 0, 16, 40),
-                [DotNet("net10.0")], [DotNet("10.0.405")], [], [Angular("^21.2.0", "21.2.4")], false),
+                [DotNet("net10.0")], [DotNet("10.0.405")], [], [Angular("^21.2.0", "21.2.4")], false,
+                new(PipelineType.Yaml, ["/k8s/deployment.yaml", "/azure-pipelines.yml: KubernetesManifest"])),
             new("catalogo", "catalogo", null, new(BranchingModel.GitFlow, "main", 1, 0, 2, 1, 9, 35, 20, 80, 83, 30),
-                [DotNet("net8.0")], [DotNet("8.0.416")], [], [Angular("^18.0.0", "18.2.13")], false),
+                [DotNet("net8.0")], [DotNet("8.0.416")], [], [Angular("^18.0.0", "18.2.13")], false,
+                new(PipelineType.Mixed, ["Release Catálogo: HelmDeploy"])),
             new("portal", "portal", null, new(BranchingModel.GitFlow, "master", 0, 1, 0, 0, 1, 18, 100, 0, 8, 17),
-                [], [], [], [Angular("^22.0.0")], false),
+                [], [], [], [Angular("^22.0.0")], false, new(PipelineType.Classic, [])),
             new("infra-platform", "infra-platform", null, new(BranchingModel.Undefined, "main", null, null, null, null, null, 1, 100, 0, 5, 1),
-                [], [], [TechnologyAnalysis.DotNetVersion("aspnet:10.0-alpine", "10.0-alpine", options, today)], [], false),
+                [], [], [TechnologyAnalysis.DotNetVersion("aspnet:10.0-alpine", "10.0-alpine", options, today)], [], false,
+                new(PipelineType.Yaml, ["/charts/plataforma/Chart.yaml"])),
             new("shared-libs", "shared-libs", null, new(BranchingModel.TrunkBased, "main", 0, 0, 0, 0, 2, 8, 50, 50, 61, 6),
-                [DotNet("netstandard2.0"), DotNet("net48")], [], [], [], false),
+                [DotNet("netstandard2.0"), DotNet("net48")], [], [], [], false, new(PipelineType.None, [])),
             new("data-pipelines", "data-pipelines", null, new(BranchingModel.GitFlow, "master", 1, 0, 1, 0, 5, 12, 25, 75, 67, 10),
-                [DotNet("net6.0"), DotNet("net9.0")], [DotNet("9.0.306")], [], [], false)
+                [DotNet("net6.0"), DotNet("net9.0")], [DotNet("9.0.306")], [], [], false, new(PipelineType.Yaml, []))
         ];
         return rows.Where(row => !excluded.Contains(row.Id)).ToArray();
     }

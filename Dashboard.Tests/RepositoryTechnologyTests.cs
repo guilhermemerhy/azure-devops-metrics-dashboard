@@ -87,10 +87,45 @@ public sealed class RepositoryTechnologyTests
         Assert.Equal(TechnologySupport.Ended, TechnologyAnalysis.AngularVersion("^20.0.0", null, new(), Today).Support);
     }
 
-    [Fact]
-    public async Task CollectsOnlyMonitoredRepositoriesAndReusesTheDefaultBranchListing()
+    [Theory]
+    [InlineData("apiVersion: apps/v1\nkind: Deployment", true)]
+    [InlineData("kind: 'StatefulSet'\napiVersion: \"apps/v1\" # versão", true)]
+    [InlineData("apiVersion: v1\nkind: Service", true)]
+    [InlineData("apiVersion: apps/v1\n---\nkind: Deployment", false)]
+    [InlineData("apiVersion: apps/v1\n# kind: Deployment\nkind: ConfigMap", false)]
+    [InlineData("sample: |\n  apiVersion: apps/v1\n  kind: Deployment", false)]
+    public void DetectsOnlyKubernetesWorkloadsInTheSameDocument(string yaml, bool expected)
     {
-        using var handler = new TechnologyFixture();
+        Assert.Equal(expected, TechnologyAnalysis.IsKubernetesManifest(yaml));
+    }
+
+    [Fact]
+    public void LooksForExplicitConfigurationAndPipelineTasksNotDockerfiles()
+    {
+        Assert.True(TechnologyAnalysis.IsKubernetesConfig("/chart/Chart.yaml"));
+        Assert.True(TechnologyAnalysis.IsKubernetesConfig("/infra/kustomization.yml"));
+        Assert.True(TechnologyAnalysis.IsKubernetesConfig("/skaffold.yaml"));
+        Assert.False(TechnologyAnalysis.IsKubernetesConfig("/Dockerfile"));
+        Assert.False(TechnologyAnalysis.IsKubernetesManifestCandidate("/deploy/Dockerfile"));
+        Assert.True(TechnologyAnalysis.IsKubernetesManifestCandidate("/service/k8s/deployment.yml"));
+        Assert.False(TechnologyAnalysis.IsKubernetesManifestCandidate("/test/fixture.yml"));
+        Assert.True(TechnologyAnalysis.IsPipelineYaml("/build/azure-pipelines-ci.yaml"));
+        Assert.Equal(["KubernetesManifest", "Kubernetes"], TechnologyAnalysis.KubernetesPipelineTasks("""
+            steps:
+              # - task: HelmDeploy@0
+              - task: 'KubernetesManifest@1'
+              - task: Kubernetes@1 # deploy
+              - task: AzureCLI@2
+              - script: kubectl apply -f app.yaml
+            """));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CollectsOnlyMonitoredRepositoriesAndReusesTheDefaultBranchListing(bool yamlDefinition)
+    {
+        using var handler = new TechnologyFixture(yamlDefinition);
         using var http = new HttpClient(handler);
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var client = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
@@ -107,11 +142,20 @@ public sealed class RepositoryTechnologyTests
         Assert.Equal("21.2.4 (^21.0.0)", Assert.Single(row.Angular).Value);
         Assert.True(row.ManifestIncomplete);
         Assert.Equal(1, handler.Listings);
+        Assert.Equal(PipelineType.Mixed, row.Delivery.Pipelines);
+        Assert.True(row.Delivery.Kubernetes);
+        Assert.False(row.Delivery.DefinitionsIncomplete);
+        Assert.Equal([
+            yamlDefinition ? "/ci/custom.yml: Kubernetes" : "/azure-pipelines-api.yml: Kubernetes",
+            "/k8s/workload.yaml", "Release Produção: HelmDeploy"
+        ], row.Delivery.KubernetesSignals);
+        Assert.Equal(1, handler.ReleaseDetails);
     }
 
-    private sealed class TechnologyFixture : HttpMessageHandler
+    private sealed class TechnologyFixture(bool yamlDefinition) : HttpMessageHandler
     {
         public int Listings { get; private set; }
+        public int ReleaseDetails { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -129,6 +173,17 @@ public sealed class RepositoryTechnologyTests
                     {"id":"disabled","name":"disabled","isDisabled":true},{"id":"old","name":"excluded"}]}
                     """,
                 "git/pullrequests" => """{"value":[]}""",
+                "build/definitions" => Builds(parameters["includeAllProperties"]),
+                "release/definitions" when parameters["$expand"] == "artifacts" && uri.Host == "vsrm.dev.azure.com" => """
+                    {"value":[
+                      {"id":17,"name":"Produção","artifacts":[{"type":"Build","definitionReference":{
+                        "project":{"id":"project-id","name":"project"},"definition":{"id":"9"}}}]},
+                      {"id":18,"name":"Outro projeto","artifacts":[{"type":"Build","definitionReference":{
+                        "project":{"id":"other-id","name":"other"},"definition":{"id":"9"}}}]},
+                      {"id":19,"name":"Excluído","artifacts":[{"type":"Build","definitionReference":{"definition":{"id":"10"}}}]}
+                    ]}
+                    """,
+                "release/definitions/17" => ReleaseDetail(),
                 "git/repositories/api/refs" => """{"value":[{"name":"refs/heads/main"},{"name":"refs/heads/staging"}]}""",
                 "git/repositories/api/items" when !parameters.ContainsKey("path") => ListItems(parameters["versionDescriptor.version"].ToString()),
                 "git/repositories/api/items" => parameters["path"].ToString() switch
@@ -136,6 +191,9 @@ public sealed class RepositoryTechnologyTests
                     "/api.csproj" => "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
                     "/Angular/package.json" => """{"dependencies":{"@angular/core":"^21.0.0"}}""",
                     "/Angular/package-lock.json" => """{"packages":{"node_modules/@angular/core":{"version":"21.2.4"}}}""",
+                    "/azure-pipelines-api.yml" or "/ci/custom.yml" => "steps:\n- task: Kubernetes@1",
+                    "/k8s/workload.yaml" => "apiVersion: apps/v1\nkind: Deployment",
+                    "/compose.yml" => "services:\n  api:\n    image: sample",
                     _ => throw new InvalidOperationException(uri.PathAndQuery)
                 },
                 _ => throw new InvalidOperationException(uri.PathAndQuery)
@@ -147,9 +205,32 @@ public sealed class RepositoryTechnologyTests
         {
             Assert.Equal("main", branch);
             Listings++;
-            return """
+            var pipelinePath = yamlDefinition ? "/ci/custom.yml" : "/azure-pipelines-api.yml";
+            return $$"""
                 {"value":[{"path":"/api.csproj"},{"path":"/sub/other.csproj"},{"path":"/Angular","isFolder":true},
-                {"path":"/Angular/package.json"},{"path":"/Angular/package-lock.json"},{"path":"/another/package.json"}]}
+                {"path":"/Angular/package.json"},{"path":"/Angular/package-lock.json"},{"path":"/another/package.json"},
+                {"path":"{{pipelinePath}}"},{"path":"/k8s/workload.yaml"},{"path":"/compose.yml"}]}
+                """;
+        }
+
+        private string Builds(string? includeAll)
+        {
+            Assert.Equal("true", includeAll);
+            var process = yamlDefinition ? """{"type":2,"yamlFilename":"ci/custom.yml"}""" : """{"type":1}""";
+            return $$"""
+                {"value":[{"id":9,"repository":{"id":"api","type":"TfsGit"},"project":{"id":"project-id","name":"project"},
+                "process":{{process}} },{"id":10,"repository":{"id":"old","type":"TfsGit"},"process":{"type":1} }]}
+                """;
+        }
+
+        private string ReleaseDetail()
+        {
+            ReleaseDetails++;
+            return """
+                {"id":17,"environments":[{"deployPhases":[{"workflowTasks":[
+                  {"taskId":"AFA7D54D-537B-4DC8-B60A-E0EEEA2C9A87","name":"Helm","enabled":true},
+                  {"taskId":"CBC316A2-586F-4DEF-BE79-488A1F503564","name":"Kubernetes","enabled":false}
+                ]}]}]}
                 """;
         }
     }

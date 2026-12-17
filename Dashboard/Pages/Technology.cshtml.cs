@@ -47,4 +47,14 @@ public sealed class TechnologyModel(BackgroundMetrics source, IOptions<AzureDevO
         TechnologySupport.Standard => "Especificação",
         _ => "Indeterminado"
     };
+
+    public static string PipelineLabel(PipelineType type) => type switch
+    {
+        PipelineType.Yaml => "YAML",
+        PipelineType.Classic => "Clássico",
+        PipelineType.Mixed => "YAML + Clássico",
+        _ => "Sem pipeline"
+    };
+
+    public static string HostingLabel(bool kubernetes) => kubernetes ? "Cloud (Kubernetes)" : "On-premise";
 }

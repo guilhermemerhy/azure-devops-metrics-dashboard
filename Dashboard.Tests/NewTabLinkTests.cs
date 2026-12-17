@@ -41,6 +41,7 @@ public sealed class NewTabLinkTests
         CheckLinks(dashboard, client.BaseAddress, "href=\"/feature-flags\"");
         CheckLinks(flags, client.BaseAddress, "href=\"/\"");
         CheckLinks(catalog, client.BaseAddress, "href=\"/tecnologia\"");
+        Assert.Contains("Stack tecnológico", WebUtility.HtmlDecode(catalog));
         CheckFilterPreferences(dashboard, "dashboard", "/");
         CheckFilterPreferences(flags, "flags", "/feature-flags");
         CheckFilterPreferences(catalog, "technology", "/tecnologia");
@@ -51,6 +52,10 @@ public sealed class NewTabLinkTests
         Assert.Contains("net10.0", technology);
         Assert.Contains("21.2.4", technology);
         Assert.DoesNotContain("net8.0", technology);
+        Assert.Contains("Cloud (Kubernetes)", technology);
+        Assert.Contains("/k8s/deployment.yaml", technology);
+        Assert.Contains("data-sort=\"pipeline\"", technology);
+        Assert.Contains("data-sort=\"hospedagem\"", technology);
         Assert.Contains("net8.0", await ReadFragment("/tecnologia?handler=Data&Repositorio=removed"));
         var staleFilters = await ReadFragment("/?handler=Data&Repositorio=removed");
         Assert.Contains("Repositórios selecionados que não estão mais disponíveis foram ignorados.", WebUtility.HtmlDecode(staleFilters));

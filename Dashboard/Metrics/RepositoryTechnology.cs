@@ -27,13 +27,20 @@ public sealed class TechnologyOptions
 
 public enum BranchingModel { Undefined, TrunkBased, GitFlow }
 public enum TechnologySupport { Unknown, Supported, Ended, Framework, Standard }
+[Flags]
+public enum PipelineType { None = 0, Yaml = 1, Classic = 2, Mixed = Yaml | Classic }
+public sealed record TechnologyDelivery(PipelineType Pipelines, IReadOnlyList<string> KubernetesSignals, bool DefinitionsIncomplete = false)
+{
+    public bool Kubernetes => KubernetesSignals.Count > 0;
+}
+
 public sealed record TechnologyVersion(string Value, TechnologySupport Support);
 public sealed record BranchingSignals(BranchingModel Model, string? DefaultBranch, int? DevelopBranches, int? StagingBranches, int? ReleaseBranches,
     int? HotfixBranches, int? FeatureBranches, int? Completed, double? TrunkPercent, double? IntegrationPercent,
     double? MedianHours, int LifetimeSamples);
 public sealed record RepositoryTechnology(string Id, string Name, string? Url, BranchingSignals Branching,
     IReadOnlyList<TechnologyVersion> Frameworks, IReadOnlyList<TechnologyVersion> Sdks, IReadOnlyList<TechnologyVersion> Images,
-    IReadOnlyList<TechnologyVersion> Angular, bool ManifestIncomplete)
+    IReadOnlyList<TechnologyVersion> Angular, bool ManifestIncomplete, TechnologyDelivery Delivery)
 {
     public IEnumerable<TechnologyVersion> Versions => Frameworks.Concat(Sdks).Concat(Images).Concat(Angular);
 }
