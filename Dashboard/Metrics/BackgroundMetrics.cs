@@ -7,7 +7,8 @@ namespace Dashboard.Metrics;
 public sealed record Snapshot<T>(T? Data, DateTimeOffset? Updated, bool Refreshing, bool Failed, long Version) where T : class;
 
 public sealed class BackgroundMetrics(IServiceScopeFactory scopes, IMemoryCache memory, TimeProvider clock,
-    IOptions<AzureDevOpsOptions> options, IOptions<FeatureFlagsOptions> flags, ILogger<BackgroundMetrics> logger) : BackgroundService
+    IOptions<AzureDevOpsOptions> options, IOptions<FeatureFlagsOptions> flags, ILogger<BackgroundMetrics> logger,
+    IOptions<TechnologyOptions>? technology = null) : BackgroundService
 {
     private readonly object gate = new();
     private readonly SemaphoreSlim jobs = new(2);
@@ -33,25 +34,35 @@ public sealed class BackgroundMetrics(IServiceScopeFactory scopes, IMemoryCache 
         Read<FlagReviewItems>(("flag-snapshot", flags.Value.WorkItemType), (services, _, token) =>
             services.GetRequiredService<IFeatureFlagSource>().LoadReviewItemsAsync(flags.Value.WorkItemType, token));
 
-    private Snapshot<T> Read<T>(object key, Func<IServiceProvider, Action<T>, CancellationToken, Task<T>> load) where T : class
+    public Snapshot<RepositoryTechnology[]> Technology()
+    {
+        var settings = technology?.Value ?? new TechnologyOptions();
+        return Read<RepositoryTechnology[]>("technology-snapshot", (services, _, token) => options.Value.DemoMode
+            ? Task.FromResult(TechnologyDemo.Create(options.Value, settings, clock.GetUtcNow()))
+            : services.GetRequiredService<AzureDevOpsClient>().LoadTechnology(settings, clock.GetUtcNow(), token),
+            TimeSpan.FromHours(settings.RefreshHours));
+    }
+
+    private Snapshot<T> Read<T>(object key, Func<IServiceProvider, Action<T>, CancellationToken, Task<T>> load,
+        TimeSpan? refresh = null) where T : class
     {
         lock (gate)
         {
             if (!memory.TryGetValue<State<T>>(key, out var state) || state is null)
             {
                 state = new();
-                memory.Set(key, state, new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromHours(2) });
+                memory.Set(key, state, new MemoryCacheEntryOptions { SlidingExpiration = (refresh ?? TimeSpan.Zero) + TimeSpan.FromHours(2) });
             }
             if (!state.Running && clock.GetUtcNow() >= state.NextRefresh && !stopping.IsCancellationRequested)
             {
                 state.Running = true;
-                _ = Task.Run(() => Collect(state, load));
+                _ = Task.Run(() => Collect(state, load, refresh ?? Interval));
             }
             return new(state.Data, state.Updated, state.Running, state.Failed, state.Version);
         }
     }
 
-    private async Task Collect<T>(State<T> state, Func<IServiceProvider, Action<T>, CancellationToken, Task<T>> load) where T : class
+    private async Task Collect<T>(State<T> state, Func<IServiceProvider, Action<T>, CancellationToken, Task<T>> load, TimeSpan refresh) where T : class
     {
         try
         {
@@ -96,7 +107,7 @@ public sealed class BackgroundMetrics(IServiceScopeFactory scopes, IMemoryCache 
         {
             lock (gate)
             {
-                state.NextRefresh = clock.GetUtcNow() + (state.Failed ? TimeSpan.FromSeconds(30) : Interval);
+                state.NextRefresh = clock.GetUtcNow() + (state.Failed ? TimeSpan.FromSeconds(30) : refresh);
                 state.Running = false;
             }
         }

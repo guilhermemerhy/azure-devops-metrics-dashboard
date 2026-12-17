@@ -353,7 +353,8 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     }
     private sealed record PullRequestDto(int PullRequestId, GitRepository Repository, DateTimeOffset CreationDate,
         DateTimeOffset? ClosedDate, string Status, bool? SupportsIterations, ForkDto? ForkSource,
-        string? TargetRefName, CommitRefDto? LastMergeCommit, IdentityDto? CreatedBy, string? Title, ReviewerDto[]? Reviewers);
+        string? TargetRefName, CommitRefDto? LastMergeCommit, IdentityDto? CreatedBy, string? Title, ReviewerDto[]? Reviewers,
+        string? SourceRefName);
     private sealed record CommitRefDto(string? CommitId);
     private sealed record IdentityDto(string? Id, string? DisplayName);
     private sealed record ReviewerDto(string? Id, string? DisplayName, int? Vote, bool? IsContainer);

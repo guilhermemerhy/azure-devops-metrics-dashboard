@@ -40,6 +40,13 @@ builder.Services.AddOptions<FeatureFlagsOptions>()
     .Validate(o => !string.IsNullOrWhiteSpace(o.WorkItemType) && o.DaysThreshold is >= 0 and <= 36500
         && o.ClosedStates.Any(state => !string.IsNullOrWhiteSpace(state)), "Configure os critérios de Feature Flags.")
     .ValidateOnStart();
+builder.Services.AddOptions<TechnologyOptions>().BindConfiguration("Technology")
+    .Validate(o => o.RefreshHours is >= 1 and <= 168 && o.LookbackDays is >= 1 and <= 365
+        && o.MinimumCompletedPullRequests >= 1 && o.TrunkTargetPercent is >= 1 and <= 100
+        && o.GitFlowTargetPercent is >= 1 and <= 100 && o.TrunkMedianHours >= 1
+        && o.MaxProjectsPerRepository is >= 1 and <= 100 && o.MaxOtherManifestsPerRepository is >= 1 and <= 100
+        && o.MaxManifestBytes is >= 1024 and <= 16 * 1024 * 1024, "Configure limites válidos em Technology.")
+    .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<BackgroundMetrics>();
 builder.Services.AddHostedService(services => services.GetRequiredService<BackgroundMetrics>());

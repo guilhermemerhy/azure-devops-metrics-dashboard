@@ -210,6 +210,25 @@ td { font-variant-numeric: tabular-nums; }
 .flag-table [data-sort]::after { content: "↕" / ""; margin-inline-start: 5px; }
 .flag-table [aria-sort="ascending"] [data-sort]::after { content: "▲" / ""; }
 .flag-table [aria-sort="descending"] [data-sort]::after { content: "▼" / ""; }
+.technology .technology-filter { grid-template-columns: minmax(0, 350px) max-content; }
+.technology-cards, .technology-charts { display: grid; gap: 12px; }
+.technology-cards { grid-template-columns: repeat(auto-fit, minmax(146px, 1fr)); }
+.technology-charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-top: 18px; }
+.technology-bars, .technology-versions { list-style: none; margin: 0; padding: 0; }
+.technology-bars { display: grid; gap: 10px; margin-top: 12px; font-size: 13px; }
+.technology-bars li { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(55px, 1fr) 24px; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.technology-bars meter { width: 100%; height: 14px; }
+.technology-bars meter::-webkit-meter-optimum-value { background: #3462da; }
+.technology-bars meter::-moz-meter-bar { background: #3462da; }
+.technology-table tbody td { text-align: left; white-space: normal; }
+.technology-table summary { cursor: pointer; color: var(--blue); }
+.technology-table dl { margin: 7px 0 0; }
+.technology-table dt { color: var(--muted); font-size: 12px; }
+.technology-table dd { margin: 0 0 5px; }
+.technology-table small { display: block; margin-top: 4px; color: var(--muted); }
+.technology-table .meta { display: inline-block; margin: 2px; }
+.technology-table .tech-ended { background: #fff1da; color: #79400a; }
+.technology-table .tech-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .flag-work-item { font-weight: 600; }
 .flag-work-item span { color: #3457ad; margin-right: 4px; font-size: 12px; }
 a.flag-work-item:hover { text-decoration: underline; }

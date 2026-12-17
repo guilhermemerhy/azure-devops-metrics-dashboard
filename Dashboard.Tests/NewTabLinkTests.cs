@@ -37,9 +37,14 @@ public sealed class NewTabLinkTests
 
         CheckLinks(await client.GetStringAsync("/", timeout.Token), client.BaseAddress, "href=\"/feature-flags\"");
         CheckLinks(await client.GetStringAsync("/feature-flags", timeout.Token), client.BaseAddress, "href=\"/\"");
+        CheckLinks(await client.GetStringAsync("/tecnologia", timeout.Token), client.BaseAddress, "href=\"/tecnologia\"");
         CheckLinks(await ReadFragment("/?handler=Data"), client.BaseAddress, "href=\"#aprovacoes-prd\"");
         CheckLinks(await ReadFragment("/feature-flags?handler=Data"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
         CheckLinks(await ReadFragment("/feature-flags?handler=Debt"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
+        var technology = await ReadFragment("/tecnologia?handler=Data&Repositorio=commerce");
+        Assert.Contains("net10.0", technology);
+        Assert.Contains("21.2.4", technology);
+        Assert.DoesNotContain("net8.0", technology);
 
         async Task<string> ReadFragment(string path)
         {

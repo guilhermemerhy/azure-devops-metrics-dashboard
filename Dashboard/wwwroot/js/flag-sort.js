@@ -29,6 +29,7 @@
     function restoreSort() {
         const params = new URLSearchParams(location.search);
         for (const table of document.querySelectorAll(tableSelector)) {
+            persistFilterSort(table, params);
             const [column, direction] = (params.get(table.dataset.sortParam) ?? "").split(":");
             const chosen = [...table.querySelectorAll("button[data-sort]")].find(button => button.dataset.sort === column);
             if (chosen && (direction === "asc" || direction === "desc")) {
@@ -37,6 +38,11 @@
                 applySort(table, table.querySelector(`button[data-sort="${table.dataset.sortDefault}"]`), "asc");
             }
         }
+    }
+
+    function persistFilterSort(table, params) {
+        const field = table.closest("main")?.querySelector(".filter-form")?.elements.namedItem(table.dataset.sortParam);
+        if (field) field.value = params.get(table.dataset.sortParam) ?? "";
     }
 
     document.addEventListener("click", event => {
@@ -48,6 +54,7 @@
         const url = new URL(location.href);
         url.searchParams.set(table.dataset.sortParam, `${button.dataset.sort}:${direction}`);
         history.replaceState(history.state, "", url);
+        persistFilterSort(table, url.searchParams);
     });
 
     document.addEventListener("snapshot:render", restoreSort);

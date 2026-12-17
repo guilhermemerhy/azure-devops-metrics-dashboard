@@ -1,0 +1,29 @@
+@page "/tecnologia"
+@model TechnologyModel
+@{
+    Layout = null;
+    var navigation = (Model.DemoMode, "technology");
+}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Tecnologia · Azure DevOps</title>
+    <link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
+</head>
+<body>
+<partial name="_Topbar" model="navigation" />
+<p class="shell snapshot-status" id="snapshot-status" role="status" data-enabled="true">Carregando dados do Azure DevOps…</p>
+<partial name="_TechnologyContent" model="Model" />
+<footer class="shell footer">
+    <span>Métricas de engenharia · Azure DevOps</span>
+    <span>Inventário da branch padrão.</span>
+</footer>
+<script src="~/js/repositories.js" asp-append-version="true" defer></script>
+<script src="~/js/flag-sort.js" asp-append-version="true" defer></script>
+<script src="~/js/metric-help.js" asp-append-version="true" defer></script>
+<script src="~/js/snapshot.js" asp-append-version="true" defer></script>
+</body>
+</html>

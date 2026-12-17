@@ -1,0 +1,18 @@
+@model TechnologyDistribution
+<article class="panel chart-panel">
+    <div class="chart-heading"><h2>@Model.Title</h2><p>Repositórios por categoria</p></div>
+    @if (Model.Values.Length == 0)
+    {
+        <p class="chart-empty">Nenhuma versão identificada no filtro.</p>
+    }
+    else
+    {
+        <ul class="technology-bars">
+            @foreach (var item in Model.Values.Take(8))
+            {
+                <li><span>@item.Label</span><meter min="0" max="@Model.Total" value="@item.Count" aria-label="@item.Label"></meter><strong>@item.Count</strong></li>
+            }
+        </ul>
+        @if (Model.Values.Length > 8) { <p>8 categorias mais frequentes.</p> }
+    }
+</article>

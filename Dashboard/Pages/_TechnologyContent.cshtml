@@ -1,0 +1,149 @@
+@model TechnologyModel
+@{
+    var rows = Model.Selected.ToArray();
+    var repositories = Model.Repositories ?? [];
+    var selected = repositories.Where(repo => Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
+    var models = Enum.GetValues<BranchingModel>().Select(model => (Label: TechnologyModel.BranchLabel(model),
+        Count: rows.Count(row => row.Branching.Model == model))).ToArray();
+    (string Label, int Count)[] Distribution(Func<RepositoryTechnology, IEnumerable<TechnologyVersion>> select) => rows
+        .SelectMany(row => select(row).Select(version => version.Value).Distinct(StringComparer.OrdinalIgnoreCase))
+        .GroupBy(version => version, StringComparer.OrdinalIgnoreCase).Select(group => (Label: group.Key, Count: group.Count()))
+        .OrderByDescending(entry => entry.Count).ThenBy(entry => entry.Label).ToArray();
+    var dotnet = Distribution(row => row.Frameworks);
+    var angular = Distribution(row => row.Angular);
+    var ended = rows.Count(row => row.Versions.Any(version => version.Support == TechnologySupport.Ended));
+    string Percent(double? value) => value is { } number ? $"{number:N0}%" : "—";
+    string Count(int? value) => value is { } number ? IndexModel.Count(number) : "—";
+    string SortValues(IEnumerable<TechnologyVersion> versions) => string.Join(", ", versions.Select(version => version.Value));
+}
+<main class="shell technology">
+    <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow"><span></span> INVENTÁRIO DE ENGENHARIA</p>
+        <h1 id="page-title">Tecnologia</h1>
+        <p>Modelo de branches, versões declaradas e situação de suporte por repositório.</p>
+    </section>
+    <section class="panel filters" aria-labelledby="tech-filter-title">
+        <div class="filters-heading"><h2 id="tech-filter-title">Filtros</h2></div>
+        <form method="get" class="filter-form technology-filter">
+            <input type="hidden" name="ordemTecnologia" value="@Model.OrdemTecnologia" />
+            <div class="repository-filter">
+                <span id="repo-filter-label">Repositórios</span>
+                <details id="repo-picker">
+                    <summary aria-describedby="repo-filter-label"><span id="repo-summary">@(selected.Length switch
+                        { 0 => "Todos os repositórios", 1 => selected[0].Name, _ => $"{selected.Length} repositórios selecionados" })</span></summary>
+                    <div class="repo-menu">
+                        <input type="search" id="repo-search" aria-label="Buscar repositório" placeholder="Digite para buscar…" autocomplete="off" />
+                        <button id="repo-select-results" type="button" hidden></button>
+                        <div id="repo-options" role="group" aria-labelledby="repo-filter-label">
+                            @foreach (var id in Model.Repositorio.Where(_ => Model.Repositories is null))
+                            {
+                                <input type="hidden" name="Repositorio" value="@id" />
+                            }
+                            @foreach (var repo in repositories)
+                            {
+                                <label class="repo-option">
+                                    <input type="checkbox" name="Repositorio" value="@repo.Id"
+                                           checked="@Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)" />
+                                    <span>@repo.Name</span>
+                                </label>
+                            }
+                        </div>
+                        <p id="repo-empty" role="status" hidden>Nenhum repositório encontrado.</p>
+                        <div class="repo-menu-footer"><span>Sem seleção = todos</span><button id="repo-all" type="button" aria-pressed="false" disabled="@(repositories.Count == 0)">Todos</button></div>
+                    </div>
+                </details>
+            </div>
+            <button type="submit" disabled="@(Model.Repositories is null)">Aplicar filtros <span aria-hidden="true">→</span></button>
+        </form>
+    </section>
+    @if (Model.Repositories is null)
+    {
+        <p class="notice">O inventário é coletado em segundo plano. Você pode continuar navegando.</p>
+    }
+    else if (rows.Length == 0)
+    {
+        <p class="notice">Nenhum repositório monitorado corresponde ao filtro.</p>
+    }
+    else
+    {
+        <section class="flow-section" aria-labelledby="tech-overview-title">
+            <div class="section-heading">
+                <div><h2 id="tech-overview-title">Resumo do inventário</h2>
+                <p>@IndexModel.Count(rows.Length) repositórios no recorte · PRs completados nos últimos @Model.LookbackDays dias</p></div>
+            </div>
+            <div class="technology-cards">
+                @foreach (var category in models)
+                {
+                    <article class="panel card"><h3>@category.Label</h3><strong>@category.Count</strong><p>Repositórios</p></article>
+                }
+                <article class="panel card"><h3>Alvos .NET <partial name="_MetricHelp" model='"technologyDotNet"' /></h3><strong>@dotnet.Length</strong><p>TFMs distintos</p></article>
+                <article class="panel card"><h3>Angular <partial name="_MetricHelp" model='"technologyAngular"' /></h3><strong>@angular.Length</strong><p>Versões ou faixas distintas</p></article>
+                <article class="panel card @(ended > 0 ? "approval-warning" : null)"><h3>Fora de suporte <partial name="_MetricHelp" model='"technologySupport"' /></h3><strong>@ended</strong><p>Repositórios com alerta</p></article>
+            </div>
+        </section>
+        <div class="technology-charts">
+            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Modelos de branches", models, rows.Length)' />
+            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Alvos .NET (TFMs)", dotnet, rows.Length)' />
+            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Versões Angular", angular, rows.Length)' />
+        </div>
+        <section class="flow-section" aria-labelledby="tech-table-title">
+            <div class="section-heading">
+                <div><h2 id="tech-table-title">Tecnologia por repositório</h2>
+                <p>Abra os sinais para entender a classificação. As versões vêm de arquivos, não de servidores em execução.</p></div>
+            </div>
+            <article class="panel repository-panel">
+                <div class="table-scroll" tabindex="0" role="region" aria-labelledby="tech-table-title">
+                    <table class="flag-table technology-table" data-sort-param="ordemTecnologia" data-sort-default="repositorio">
+                        <thead><tr>
+                            <th scope="col"><button type="button" data-sort="repositorio">Repositório</button></th>
+                            <th scope="col"><button type="button" data-sort="modelo">Modelo</button> <partial name="_MetricHelp" model='"technologyBranching"' /></th>
+                            <th scope="col"><button type="button" data-sort="sinais" data-sort-type="number">Sinais (PRs)</button></th>
+                            <th scope="col"><button type="button" data-sort="tfms">.NET TFMs</button></th>
+                            <th scope="col"><button type="button" data-sort="sdk">SDK / imagens .NET</button></th>
+                            <th scope="col"><button type="button" data-sort="angular">Angular</button></th>
+                            <th scope="col"><button type="button" data-sort="suporte">Suporte</button></th>
+                        </tr></thead>
+                        <tbody>
+                        @foreach (var row in rows)
+                        {
+                            var signals = row.Branching;
+                            var statuses = row.Versions.Select(version => version.Support).Distinct().OrderBy(status => status != TechnologySupport.Ended).ToArray();
+                            <tr>
+                                <th scope="row" data-sort-value="@row.Name">
+                                    @if (row.Url is { } url) { <a class="flag-work-item" href="@url">@row.Name</a> }
+                                    else { @row.Name }
+                                </th>
+                                <td><span class="meta">@TechnologyModel.BranchLabel(signals.Model)</span></td>
+                                <td data-sort-value="@signals.Completed">
+                                    <details>
+                                        <summary>@Count(signals.Completed) PRs</summary>
+                                        <dl>
+                                            <dt>Branch padrão</dt><dd>@(signals.DefaultBranch ?? "—")</dd>
+                                            <dt>Destino principal</dt><dd>@Percent(signals.TrunkPercent)</dd>
+                                            <dt>Destino develop/release</dt><dd>@Percent(signals.IntegrationPercent)</dd>
+                                            <dt>Mediana até merge</dt><dd>@IndexModel.Duration(signals.MedianHours, "h") (@signals.LifetimeSamples PRs)</dd>
+                                            <dt>Refs develop / release / hotfix / feature</dt><dd>@Count(signals.DevelopBranches) / @Count(signals.ReleaseBranches) / @Count(signals.HotfixBranches) / @Count(signals.FeatureBranches)</dd>
+                                        </dl>
+                                    </details>
+                                </td>
+                                <td data-sort-value="@SortValues(row.Frameworks)"><partial name="_TechnologyVersions" model="row.Frameworks" /></td>
+                                @{ var tools = row.Sdks.Concat(row.Images).ToArray(); }
+                                <td data-sort-value="@SortValues(tools)"><partial name="_TechnologyVersions" model="tools" /></td>
+                                <td data-sort-value="@SortValues(row.Angular)"><partial name="_TechnologyVersions" model="row.Angular" /></td>
+                                <td data-sort-value="@string.Join(", ", statuses.Select(TechnologyModel.SupportLabel))">
+                                    @foreach (var status in statuses)
+                                    {
+                                        <span class="meta @(status == TechnologySupport.Ended ? "tech-ended" : null)">@TechnologyModel.SupportLabel(status)</span>
+                                    }
+                                    @if (statuses.Length == 0) { <span>Sem versão detectada</span> }
+                                    @if (row.ManifestIncomplete) { <small>Leitura parcial dos arquivos</small> }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+    }
+</main>

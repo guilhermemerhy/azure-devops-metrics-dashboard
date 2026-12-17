@@ -1,0 +1,12 @@
+@model IReadOnlyList<TechnologyVersion>
+@if (Model.Count == 0) { <span>—</span> }
+else
+{
+    <ul class="technology-versions">
+        @foreach (var version in Model)
+        {
+            <li><span class="meta @(version.Support == TechnologySupport.Ended ? "tech-ended" : null)"
+                      title="@TechnologyModel.SupportLabel(version.Support)">@version.Value@if (version.Support == TechnologySupport.Ended) { <span class="tech-sr-only"> (fora de suporte)</span> }</span></li>
+        }
+    </ul>
+}

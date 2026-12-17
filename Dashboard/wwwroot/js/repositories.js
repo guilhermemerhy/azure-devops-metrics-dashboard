@@ -19,7 +19,7 @@ function repositoriesRender() {
         summary.textContent = chosen.length === 0 ? "Todos os repositórios"
             : chosen.length === 1 ? chosen[0].querySelector("span").textContent
                 : `${chosen.length} repositórios selecionados`;
-        if (options.length) {
+        if (options.length && frontend && backend) {
             const available = (chosen.length ? chosen : options)
                 .some(option => option.querySelector("input").dataset.frontend === "true");
             frontend.closest("label").hidden = !available;
