@@ -372,9 +372,45 @@ public sealed class AzureDevOpsClientTests
         Assert.Equal(1, web.CommitCount);
     }
 
+    [Theory]
+    [InlineData("empty", 1, true)]
+    [InlineData("error", 1, true)]
+    [InlineData("older-commit-date", 1, true)]
+    [InlineData("already-published", 0, false)]
+    [InlineData("unknown", null, false)]
+    public async Task DistinguishesPendingMergeAfterProductionFromZeroOrUnavailable(string comparison, int? expectedCount, bool waits)
+    {
+        using var handler = new AzureFixture(pendingProduction: true, productionComparison: comparison);
+        using var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
+        }));
+        var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string> { "api" });
+
+        var data = await source.CollectAsync(query, _ => { }, CancellationToken.None);
+
+        var row = Assert.Single(data.PendingProduction!, item => item.RepositoryId == "api");
+        Assert.Equal(expectedCount, row.CommitCount);
+        Assert.Equal(new DateTimeOffset(2025, 3, 8, 10, 0, 0, TimeSpan.Zero), row.LastDeployAt);
+        Assert.Equal(waits, row.WaitingSinceMerge);
+        if (waits)
+        {
+            Assert.Equal(new DateTimeOffset(2025, 3, 10, 10, 0, 0, TimeSpan.Zero), row.WaitingSince);
+            Assert.Equal(4, row.DaysWaiting(new(2025, 3, 14)));
+            Assert.EndsWith("/commit/head", row.WaitingCommitUrl);
+        }
+        else
+        {
+            Assert.Null(row.WaitingSince);
+            Assert.DoesNotContain(handler.Paths, path => path.Contains("searchCriteria.targetRefName"));
+        }
+    }
+
     private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null,
         bool monorepoBuild = false, bool? frontendFolder = null, bool pendingProduction = false,
-        bool frontendLookupUnavailable = false, string apiName = "API") : HttpMessageHandler
+        bool frontendLookupUnavailable = false, string apiName = "API", string? productionComparison = null) : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -435,6 +471,19 @@ public sealed class AzureDevOpsClientTests
                     rows = """{"id":2},{"id":1}""";
                     break;
                 case "git/repositories/api/diffs/commits":
+                    if (productionComparison is not null && query["baseVersion"] == "descendant" && query["targetVersion"] == "head")
+                    {
+                        Assert.Equal("commit", query["baseVersionType"]);
+                        Assert.Equal("commit", query["targetVersionType"]);
+                        return productionComparison switch
+                        {
+                            "already-published" => Json("""{"commonCommit":"head","aheadCount":0}"""),
+                            "unknown" => new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden),
+                            _ => Json("""{"commonCommit":"descendant","aheadCount":1}""")
+                        };
+                    }
+                    if (productionComparison is not null && query["baseVersion"] == "head" && query["targetVersion"] == "descendant")
+                        return Json("""{"commonCommit":"descendant"}""");
                     Assert.Equal("merged", query["baseVersion"]);
                     Assert.Equal("descendant", query["targetVersion"]);
                     return Json("""{"commonCommit":"merged"}""");
@@ -448,6 +497,14 @@ public sealed class AzureDevOpsClientTests
                 case "git/repositories/api/commits":
                     Assert.Equal("head", query["searchCriteria.itemVersion.version"]);
                     Assert.Equal("descendant", query["searchCriteria.compareVersion.version"]);
+                    if (productionComparison is not null)
+                    {
+                        if (productionComparison == "error")
+                            return new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+                        rows = productionComparison == "older-commit-date" && query["searchCriteria.$skip"] == "0"
+                            ? """{"commitId":"head","committer":{"date":"2025-03-07T10:00:00Z"}}""" : "";
+                        break;
+                    }
                     rows = query["searchCriteria.$skip"] switch
                     {
                         var skip when skip == "0" => """{"commitId":"newer","committer":{"date":"2025-02-06T10:00:00Z"}}""",
@@ -512,6 +569,16 @@ public sealed class AzureDevOpsClientTests
                     Assert.Equal(includeInactive ? "" : "api", query.GetValueOrDefault("searchCriteria.repositoryId").ToString());
                     var closed = query["searchCriteria.queryTimeRangeType"] == "closed";
                     Assert.Equal(closed ? "completed" : "all", query["searchCriteria.status"].ToString());
+                    if (productionComparison is not null && query.ContainsKey("searchCriteria.targetRefName"))
+                    {
+                        Assert.Equal("refs/heads/main", query["searchCriteria.targetRefName"]);
+                        Assert.StartsWith("2025-03-08T10:", query["searchCriteria.minTime"].ToString());
+                        rows = """
+                            {"pullRequestId":11,"repository":{"id":"api","name":"API"},"closedDate":"2025-03-09T10:00:00Z","status":"completed","targetRefName":"refs/heads/develop","lastMergeCommit":{"commitId":"other-branch"}},
+                            {"pullRequestId":12,"repository":{"id":"api","name":"API"},"closedDate":"2025-03-10T10:00:00Z","status":"completed","targetRefName":"refs/heads/main","lastMergeCommit":{"commitId":"head"}}
+                            """;
+                        break;
+                    }
                     rows = query["$skip"] == "0"
                         ? """
                             {"pullRequestId":7,"repository":{"id":"api","name":"API"},"creationDate":"2025-03-02T08:00:00Z","closedDate":"2025-03-04T08:00:00Z","status":"completed","targetRefName":"refs/heads/main","lastMergeCommit":{"commitId":"merged"},"title":"Checkout","createdBy":{"id":"author","displayName":"Camila"},"reviewers":[
@@ -540,6 +607,8 @@ public sealed class AzureDevOpsClientTests
                     if (pendingProduction && !query.ContainsKey("minModifiedTime"))
                     {
                         rows = """{"id":8,"completedOn":"2025-02-04T10:00:00Z","deploymentStatus":"succeeded","release":{"id":22},"releaseEnvironment":{"name":"PRD"}}""";
+                        if (productionComparison is not null)
+                            rows = rows.Replace("2025-02-04", "2025-03-08", StringComparison.Ordinal);
                         break;
                     }
                     Assert.StartsWith("2025-03-01", query["minModifiedTime"].ToString());

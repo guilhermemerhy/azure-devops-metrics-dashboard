@@ -3,7 +3,9 @@
     var rows = Model.PendingProduction ?? [];
     var pending = rows.Where(row => row.CommitCount > 0).ToArray();
     var names = Model.Repositories.ToDictionary(repo => repo.Id, repo => repo.Name, StringComparer.OrdinalIgnoreCase);
-    var unavailable = rows.Count - pending.Length;
+    var unavailable = rows.Where(row => row.CommitCount is null)
+        .Select(row => names.GetValueOrDefault(row.RepositoryId, row.RepositoryId))
+        .Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
     var longestWait = pending.Select(row => row.DaysWaiting(Model.Today)).Max();
 }
 <section class="flow-section analysis-section" id="pendencias-prd" aria-labelledby="pending-production-title">
@@ -18,7 +20,7 @@
         <article class="panel card pending-production-card">
             <h3>Dias sem publicar em PRD <partial name="_MetricHelp" model='"waiting"' /></h3>
             <strong>@(longestWait is { } days ? IndexModel.Count(days) : "—")</strong>
-            <p>Maior espera desde o primeiro commit sem deploy posterior</p>
+            <p>Maior espera desde a primeira mudança pendente identificada</p>
             <p>@IndexModel.Count(pending.Sum(row => row.CommitCount ?? 0)) commits em @IndexModel.Count(pending.Length) @(pending.Length == 1 ? "repositório" : "repositórios")</p>
         </article>
     }
@@ -35,11 +37,11 @@
         }
         else
         {
-            @if (unavailable > 0)
+            @if (unavailable.Length > 0)
             {
-                <p class="table-empty">Não foi possível comparar @IndexModel.Count(unavailable) repositório(s) com a produção.</p>
+                <p class="table-empty">Comparação com a produção indisponível: @string.Join(", ", unavailable).</p>
             }
-            @if (pending.Length == 0 && unavailable == 0)
+            @if (pending.Length == 0 && unavailable.Length == 0)
             {
                 <p class="table-empty">Nenhuma mudança aguardando produção nos repositórios selecionados.</p>
             }
@@ -48,7 +50,7 @@
                 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="pending-production-title">
                     <table class="flag-table">
                         <thead><tr><th scope="col">Repositório</th><th scope="col">Branch</th><th scope="col">Commits pendentes <partial name="_MetricHelp" model='"pending"' /></th>
-                            <th scope="col">Dias sem publicar em PRD <partial name="_MetricHelp" model='"waiting"' /></th><th scope="col">Primeiro commit sem deploy posterior (UTC) <partial name="_MetricHelp" model='"pendingCommit"' /></th>
+                            <th scope="col">Dias sem publicar em PRD <partial name="_MetricHelp" model='"waiting"' /></th><th scope="col">Início da espera (UTC) <partial name="_MetricHelp" model='"pendingCommit"' /></th>
                             <th scope="col">Último deploy em PRD (UTC) <partial name="_MetricHelp" model='"lastDeploy"' /></th></tr></thead>
                         <tbody>
                         @foreach (var row in pending.OrderBy(row => names.GetValueOrDefault(row.RepositoryId, row.RepositoryId)))
@@ -62,8 +64,9 @@
                                     {
                                         @if (row.WaitingCommitUrl is { } url) { <a class="flag-work-item" href="@url">@first.UtcDateTime.ToString("dd/MM/yyyy")</a> }
                                         else { @first.UtcDateTime.ToString("dd/MM/yyyy") }
+                                        @if (row.WaitingSinceMerge) { <span> · merge do PR</span> }
                                     }
-                                    else { <text>—</text> }
+                                    else { <text>Data indisponível</text> }
                                 </td>
                                 <td>@(row.LastDeployAt is { } deploy ? deploy.UtcDateTime.ToString("dd/MM/yyyy") : "Sem deploy registrado")</td>
                             </tr>

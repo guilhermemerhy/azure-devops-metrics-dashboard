@@ -91,17 +91,75 @@ public sealed partial class AzureDevOpsClient
                 return new(repo.Id, branch[11..], null, null, deploy.Finished, null);
             var comparison = SameId(head, deploy?.SourceCommit) ? new PendingCommits(0, null, null)
                 : await CacheImmutable(("pending-prod", OrganizationUrl, repo.Id, head, deploy?.SourceCommit, deploy?.Finished),
-                    () => CountPending(path, head, deploy, token), _ => true);
-            var link = comparison.FirstId is { } id
+                    () => CompareProductionCommits(repo.Id, path, head, deploy, token), result => result?.Count > 0 || result?.VerifiedEmpty == true);
+            var firstAt = comparison?.FirstAt;
+            var firstId = comparison?.FirstId;
+            var sinceMerge = false;
+            if (comparison?.Count > 0 && firstAt is null && deploy?.SourceCommit is { } deployedCommit)
+            {
+                var merge = await FindPendingMerge(repo.Id, branch, head, deployedCommit, deploy.Finished, token);
+                firstAt = merge?.ClosedDate;
+                firstId = merge?.LastMergeCommit?.CommitId;
+                sinceMerge = firstAt.HasValue;
+            }
+            var link = firstId is { } id
                 ? $"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_git/{Uri.EscapeDataString(repo.Id)}/commit/{Uri.EscapeDataString(id)}"
                 : null;
-            return new(repo.Id, branch[11..], comparison.Count, comparison.FirstAt, deploy?.Finished, link);
+            return new(repo.Id, branch[11..], comparison?.Count, firstAt, deploy?.Finished, link, sinceMerge);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException
             || (ex is OperationCanceledException && !token.IsCancellationRequested))
         {
             return new(repo.Id, branch?[11..] ?? "main / master", null, null, deploy?.Finished, null);
         }
+    }
+
+    private async Task<PendingCommits?> CompareProductionCommits(string repositoryId, string path, string head,
+        Deployment? deploy, CancellationToken token)
+    {
+        if (deploy?.SourceCommit is not { } deployedCommit)
+            return await CountPending(path, head, deploy, token);
+
+        try
+        {
+            var commits = await CountPending(path, head, deploy, token);
+            if (commits.Count > 0)
+                return commits;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException
+            || (ex is OperationCanceledException && !token.IsCancellationRequested))
+        {
+        }
+
+        var diff = await ReadCommitDiff(repositoryId, deployedCommit, head, token);
+        return diff?.AheadCount is >= 0 and var ahead ? new PendingCommits(ahead, null, null, VerifiedEmpty: ahead == 0) : null;
+    }
+
+    private async Task<PullRequestDto?> FindPendingMerge(string repositoryId, string branch, string head, string deployedCommit,
+        DateTimeOffset deployedAt, CancellationToken token)
+    {
+        try
+        {
+            var merges = await ReadPages<PullRequestDto>("git/pullrequests", new()
+            {
+                ["searchCriteria.repositoryId"] = repositoryId,
+                ["searchCriteria.targetRefName"] = branch,
+                ["searchCriteria.status"] = "completed",
+                ["searchCriteria.minTime"] = FormatTime(deployedAt),
+                ["searchCriteria.queryTimeRangeType"] = "closed"
+            }, PageKind.Offset, token);
+            foreach (var merge in merges.Where(pr => SameId(pr.Repository.Id, repositoryId) && SameId(pr.TargetRefName, branch)
+                && SameId(pr.Status, "completed") && pr.ClosedDate > deployedAt).OrderBy(pr => pr.ClosedDate))
+                if (merge.LastMergeCommit?.CommitId is { Length: > 0 } commit
+                    && (SameId(commit, head) || await BuildContainsCommit(repositoryId, commit, head, token) == true)
+                    && await BuildContainsCommit(repositoryId, commit, deployedCommit, token) == false)
+                    return merge;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException
+            || (ex is OperationCanceledException && !token.IsCancellationRequested))
+        {
+        }
+        return null;
     }
 
     private async Task<PendingCommits> CountPending(string path, string head, Deployment? lastDeploy, CancellationToken token)
@@ -147,5 +205,5 @@ public sealed partial class AzureDevOpsClient
     private sealed record ProductionRef(string? Name, string? ObjectId);
     private sealed record ProductionCommit(string? CommitId, ProductionCommitter? Committer);
     private sealed record ProductionCommitter(DateTimeOffset? Date);
-    private sealed record PendingCommits(int Count, DateTimeOffset? FirstAt, string? FirstId);
+    private sealed record PendingCommits(int Count, DateTimeOffset? FirstAt, string? FirstId, bool VerifiedEmpty = false);
 }

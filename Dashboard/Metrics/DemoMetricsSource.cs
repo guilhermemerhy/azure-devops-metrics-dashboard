@@ -105,7 +105,7 @@ public sealed class DemoMetricsSource(TimeProvider clock, IOptions<AzureDevOpsOp
         PendingProduction[] pending =
         [
             new("commerce", "main", 7, now.AddDays(-5), now.AddDays(-8), null),
-            new("portal", "master", 3, now.AddDays(-2), now.AddDays(-4), null),
+            new("portal", "master", 3, now.AddDays(-2), now.AddDays(-4), null, WaitingSinceMerge: true),
             new("infra-platform", "main", 4, now.AddDays(-12), null, null)
         ];
         var monitored = Repositories.Where(IsMonitored).ToArray();

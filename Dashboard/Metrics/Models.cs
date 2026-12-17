@@ -43,7 +43,7 @@ public sealed record SourceData(
     IReadOnlyList<PendingProduction>? PendingProduction = null);
 
 public sealed record PendingProduction(string RepositoryId, string Branch, int? CommitCount,
-    DateTimeOffset? WaitingSince, DateTimeOffset? LastDeployAt, string? WaitingCommitUrl)
+    DateTimeOffset? WaitingSince, DateTimeOffset? LastDeployAt, string? WaitingCommitUrl, bool WaitingSinceMerge = false)
 {
     public int? DaysWaiting(DateOnly today) => WaitingSince is { } first
         ? Math.Max(0, today.DayNumber - DateOnly.FromDateTime(first.UtcDateTime).DayNumber) : null;

@@ -11,12 +11,18 @@ public sealed partial class AzureDevOpsClient
 
     private async Task<bool?> CompareCommits(string repositoryId, string mergeCommit, string sourceCommit, CancellationToken token)
     {
+        var diff = await ReadCommitDiff(repositoryId, mergeCommit, sourceCommit, token);
+        return string.IsNullOrEmpty(diff?.CommonCommit) ? null : SameId(diff.CommonCommit, mergeCommit);
+    }
+
+    private async Task<CommitDiffDto?> ReadCommitDiff(string repositoryId, string baseCommit, string targetCommit, CancellationToken token)
+    {
         var path = $"git/repositories/{Uri.EscapeDataString(repositoryId)}/diffs/commits";
         using var response = await http.GetAsync(ApiUrl(path, new()
         {
-            ["baseVersion"] = mergeCommit,
+            ["baseVersion"] = baseCommit,
             ["baseVersionType"] = "commit",
-            ["targetVersion"] = sourceCommit,
+            ["targetVersion"] = targetCommit,
             ["targetVersionType"] = "commit",
             ["diffCommonCommit"] = "false",
             ["$top"] = "1"
@@ -24,9 +30,8 @@ public sealed partial class AzureDevOpsClient
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
             return null;
         response.EnsureSuccessStatusCode();
-        var diff = await response.Content.ReadFromJsonAsync<CommitDiffDto>(cancellationToken: token);
-        return string.IsNullOrEmpty(diff?.CommonCommit) ? null : SameId(diff.CommonCommit, mergeCommit);
+        return await response.Content.ReadFromJsonAsync<CommitDiffDto>(cancellationToken: token);
     }
 
-    private sealed record CommitDiffDto(string? CommonCommit);
+    private sealed record CommitDiffDto(string? CommonCommit, int? AheadCount);
 }
