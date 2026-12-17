@@ -14,23 +14,44 @@ public sealed class RepositoryTechnologyTests
     private static readonly DateOnly Today = DateOnly.FromDateTime(Now.UtcDateTime);
 
     [Theory]
-    [InlineData("main", false, 5, 8, BranchingModel.TrunkBased)]
-    [InlineData("master", true, 5, 80, BranchingModel.GitFlow)]
-    [InlineData("main", false, 4, 8, BranchingModel.Undefined)]
-    [InlineData("main", false, 5, 72, BranchingModel.Undefined)]
-    public void ClassifiesOnlyWithEnoughMatchingSignals(string main, bool develop, int count, int hours, BranchingModel expected)
+    [InlineData("main", null, BranchingModel.TrunkBased)]
+    [InlineData("master", "feature/staging", BranchingModel.TrunkBased)]
+    [InlineData("main", "hotfix/fix", BranchingModel.TrunkBased)]
+    [InlineData("master", "release-candidate", BranchingModel.TrunkBased)]
+    [InlineData("main", "develop", BranchingModel.GitFlow)]
+    [InlineData("master", "development", BranchingModel.GitFlow)]
+    [InlineData("master", "STAGING", BranchingModel.GitFlow)]
+    [InlineData("main", "staging", BranchingModel.GitFlow)]
+    [InlineData("main", "release", BranchingModel.GitFlow)]
+    [InlineData("master", "Release/next", BranchingModel.GitFlow)]
+    public void ClassifiesByCurrentBranchesEvenWithoutPullRequests(string main, string? extra, BranchingModel expected)
     {
-        var target = develop ? "refs/heads/develop" : $"refs/heads/{main}";
-        var merges = Enumerable.Range(0, count)
-            .Select(index => new TechnologyAnalysis.Merge($"refs/heads/feature/{index}", target, Now.AddHours(-hours), Now)).ToArray();
-        var signals = TechnologyAnalysis.Branching($"refs/heads/{main}",
-            develop ? ["refs/heads/develop", "refs/heads/release/next"] : [$"refs/heads/{main}", "refs/heads/feature/sample"],
-            merges, new());
-        Assert.Equal(expected, signals.Model);
-        Assert.Equal(develop ? 100d : 0d, signals.IntegrationPercent);
-        Assert.Equal(hours, signals.MedianHours);
-        Assert.Equal(count, signals.LifetimeSamples);
-        Assert.Equal(BranchingModel.Undefined, TechnologyAnalysis.Branching(main, null, merges, new()).Model);
+        string[] refs = extra is null ? [$"refs/heads/{main}"] : [$"refs/heads/{main}", $"refs/heads/{extra}"];
+        Assert.Equal(expected, TechnologyAnalysis.Branching($"refs/heads/{main}", refs, []).Model);
+        Assert.Equal(expected, TechnologyAnalysis.Branching($"refs/heads/{main}", refs, null).Model);
+    }
+
+    [Fact]
+    public void KeepsPullRequestSignalsInformationalAndDistinguishesMissingRefsFromAnEmptyList()
+    {
+        TechnologyAnalysis.Merge[] merges =
+        [
+            new("refs/heads/feature/one", "refs/heads/staging", Now.AddHours(-72), Now),
+            new("refs/heads/feature/two", "refs/heads/main", Now.AddHours(-80), Now)
+        ];
+        var signals = TechnologyAnalysis.Branching("main", ["refs/heads/main"], merges);
+        Assert.Equal(BranchingModel.TrunkBased, signals.Model);
+        Assert.Equal(0, signals.StagingBranches);
+        Assert.Equal(50d, signals.IntegrationPercent);
+        Assert.Equal(50d, signals.TrunkPercent);
+        Assert.Equal(76d, signals.MedianHours);
+        Assert.Equal(2, signals.LifetimeSamples);
+
+        var unavailable = TechnologyAnalysis.Branching("main", null, merges);
+        Assert.Equal(BranchingModel.Undefined, unavailable.Model);
+        Assert.Null(unavailable.StagingBranches);
+        Assert.Equal(50d, unavailable.IntegrationPercent);
+        Assert.Equal(BranchingModel.TrunkBased, TechnologyAnalysis.Branching(null, [], null).Model);
     }
 
     [Fact]
@@ -80,6 +101,8 @@ public sealed class RepositoryTechnologyTests
         var row = Assert.Single(await client.LoadTechnology(new() { MaxProjectsPerRepository = 1 }, Now, default));
         Assert.Equal("api", row.Id);
         Assert.Equal("https://dev.azure.com/org/project/_git/api", row.Url);
+        Assert.Equal(BranchingModel.GitFlow, row.Branching.Model);
+        Assert.Equal(1, row.Branching.StagingBranches);
         Assert.Equal("net10.0", Assert.Single(row.Frameworks).Value);
         Assert.Equal("21.2.4 (^21.0.0)", Assert.Single(row.Angular).Value);
         Assert.True(row.ManifestIncomplete);
@@ -106,7 +129,7 @@ public sealed class RepositoryTechnologyTests
                     {"id":"disabled","name":"disabled","isDisabled":true},{"id":"old","name":"excluded"}]}
                     """,
                 "git/pullrequests" => """{"value":[]}""",
-                "git/repositories/api/refs" => """{"value":[{"name":"refs/heads/main"}]}""",
+                "git/repositories/api/refs" => """{"value":[{"name":"refs/heads/main"},{"name":"refs/heads/staging"}]}""",
                 "git/repositories/api/items" when !parameters.ContainsKey("path") => ListItems(parameters["versionDescriptor.version"].ToString()),
                 "git/repositories/api/items" => parameters["path"].ToString() switch
                 {

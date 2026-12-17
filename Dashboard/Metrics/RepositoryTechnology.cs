@@ -10,10 +10,6 @@ public sealed class TechnologyOptions
 {
     public int RefreshHours { get; set; } = 6;
     public int LookbackDays { get; set; } = 90;
-    public int MinimumCompletedPullRequests { get; set; } = 5;
-    public int TrunkTargetPercent { get; set; } = 80;
-    public int GitFlowTargetPercent { get; set; } = 50;
-    public int TrunkMedianHours { get; set; } = 48;
     public int MaxProjectsPerRepository { get; set; } = 30;
     public int MaxOtherManifestsPerRepository { get; set; } = 20;
     public int MaxManifestBytes { get; set; } = 2 * 1024 * 1024;
@@ -32,7 +28,7 @@ public sealed class TechnologyOptions
 public enum BranchingModel { Undefined, TrunkBased, GitFlow }
 public enum TechnologySupport { Unknown, Supported, Ended, Framework, Standard }
 public sealed record TechnologyVersion(string Value, TechnologySupport Support);
-public sealed record BranchingSignals(BranchingModel Model, string? DefaultBranch, int? DevelopBranches, int? ReleaseBranches,
+public sealed record BranchingSignals(BranchingModel Model, string? DefaultBranch, int? DevelopBranches, int? StagingBranches, int? ReleaseBranches,
     int? HotfixBranches, int? FeatureBranches, int? Completed, double? TrunkPercent, double? IntegrationPercent,
     double? MedianHours, int LifetimeSamples);
 public sealed record RepositoryTechnology(string Id, string Name, string? Url, BranchingSignals Branching,
@@ -49,15 +45,16 @@ internal static partial class TechnologyAnalysis
     internal static string? BranchName(string? reference) =>
         reference?.StartsWith("refs/heads/", StringComparison.OrdinalIgnoreCase) == true ? reference[11..] : reference;
 
-    internal static BranchingSignals Branching(string? defaultRef, IEnumerable<string>? refs, IReadOnlyList<Merge>? merges,
-        TechnologyOptions settings)
+    internal static BranchingSignals Branching(string? defaultRef, IEnumerable<string>? refs, IReadOnlyList<Merge>? merges)
     {
         var main = BranchName(defaultRef);
         var names = refs?.Select(BranchName).OfType<string>().ToArray();
         static bool Equal(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         static bool Develop(string? name) => Equal(name, "develop") || Equal(name, "development");
         static bool Prefix(string? name, string prefix) => name?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true;
-        static bool Integration(string? name) => Develop(name) || Prefix(name, "release/");
+        static bool Staging(string? name) => Equal(name, "staging");
+        static bool Release(string? name) => Equal(name, "release") || Prefix(name, "release/");
+        static bool Integration(string? name) => Develop(name) || Staging(name) || Release(name);
         bool Trunk(string? name) => name is not null && !Integration(name)
             && (Equal(name, main) || Equal(name, "main") || Equal(name, "master"));
 
@@ -70,13 +67,11 @@ internal static partial class TechnologyAnalysis
         var middle = lifetimes.Length / 2;
         double? median = lifetimes.Length == 0 ? null : (lifetimes[middle] + lifetimes[(lifetimes.Length - 1) / 2]) / 2;
         var develop = names?.Count(Develop);
-        var releases = names?.Count(name => Prefix(name, "release/"));
-        var model = total >= settings.MinimumCompletedPullRequests && develop > 0 && integrationPercent >= settings.GitFlowTargetPercent
-            ? BranchingModel.GitFlow
-            : total >= settings.MinimumCompletedPullRequests && develop == 0 && releases == 0
-                && trunkPercent >= settings.TrunkTargetPercent && median <= settings.TrunkMedianHours
-                ? BranchingModel.TrunkBased : BranchingModel.Undefined;
-        return new(model, main, develop, releases, names?.Count(name => Prefix(name, "hotfix/")),
+        var staging = names?.Count(Staging);
+        var releases = names?.Count(Release);
+        var model = names is null ? BranchingModel.Undefined
+            : develop > 0 || staging > 0 || releases > 0 ? BranchingModel.GitFlow : BranchingModel.TrunkBased;
+        return new(model, main, develop, staging, releases, names?.Count(name => Prefix(name, "hotfix/")),
             names?.Count(name => Prefix(name, "feature/")), total, trunkPercent, integrationPercent, median, lifetimes.Length);
     }
 

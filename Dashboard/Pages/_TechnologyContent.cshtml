@@ -120,9 +120,9 @@
                                         <dl>
                                             <dt>Branch padrão</dt><dd>@(signals.DefaultBranch ?? "—")</dd>
                                             <dt>Destino principal</dt><dd>@Percent(signals.TrunkPercent)</dd>
-                                            <dt>Destino develop/release</dt><dd>@Percent(signals.IntegrationPercent)</dd>
+                                            <dt>Destino develop / staging / release</dt><dd>@Percent(signals.IntegrationPercent)</dd>
                                             <dt>Mediana até merge</dt><dd>@IndexModel.Duration(signals.MedianHours, "h") (@signals.LifetimeSamples PRs)</dd>
-                                            <dt>Refs develop / release / hotfix / feature</dt><dd>@Count(signals.DevelopBranches) / @Count(signals.ReleaseBranches) / @Count(signals.HotfixBranches) / @Count(signals.FeatureBranches)</dd>
+                                            <dt>Refs develop / staging / release / hotfix / feature</dt><dd>@Count(signals.DevelopBranches) / @Count(signals.StagingBranches) / @Count(signals.ReleaseBranches) / @Count(signals.HotfixBranches) / @Count(signals.FeatureBranches)</dd>
                                         </dl>
                                     </details>
                                 </td>

@@ -34,7 +34,7 @@ public sealed partial class AzureDevOpsClient
             var refs = await TryTechnologyRead(() => ReadPages<TechnologyRef>($"{RepositoryPath(repo)}/refs",
                 new() { ["filter"] = "heads/" }, PageKind.Token, ct), ct);
             var branching = TechnologyAnalysis.Branching(repo.DefaultBranch, refs?.Select(row => row.Name).OfType<string>(),
-                merges is null ? null : merges.GetValueOrDefault(repo.Id) ?? [], settings);
+                merges is null ? null : merges.GetValueOrDefault(repo.Id) ?? []);
             rows[index] = await LoadTechnologyManifests(repo, branching, settings, DateOnly.FromDateTime(now.UtcDateTime), ct);
         });
         return rows;
