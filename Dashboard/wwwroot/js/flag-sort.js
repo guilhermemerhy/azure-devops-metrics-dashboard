@@ -53,7 +53,7 @@
         applySort(table, button, direction);
         const url = new URL(location.href);
         url.searchParams.set(table.dataset.sortParam, `${button.dataset.sort}:${direction}`);
-        history.replaceState(history.state, "", url);
+        window.filterPreferences.replace(url);
         persistFilterSort(table, url.searchParams);
     });
 

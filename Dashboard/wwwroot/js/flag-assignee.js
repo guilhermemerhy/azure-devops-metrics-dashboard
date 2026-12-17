@@ -42,7 +42,7 @@
         const search = input.value.trim();
         if (search) url.searchParams.set(input.name, search);
         else url.searchParams.delete(input.name);
-        history.replaceState(history.state, "", url);
+        window.filterPreferences.replace(url);
         filterLists();
     });
 
@@ -72,7 +72,7 @@
         const url = new URL(window.location.href);
         url.searchParams.delete("board");
         for (const id of selectedBoards) url.searchParams.append("board", id);
-        history.replaceState(history.state, "", url);
+        window.filterPreferences.replace(url);
         renderBoards();
         filterLists();
     }

@@ -38,6 +38,7 @@
         <div class="filters-heading">
             <span class="filter-icon"><svg class="icon"><use href="#icon-filter"/></svg></span>
             <h2 id="filters-title">Filtros</h2>
+            <a asp-page="/Index" data-clear-filters>Limpar filtros</a>
         </div>
         <form method="get" class="filter-form">
             <label>Data inicial <input type="date" name="Inicio" required min="1900-01-01" max="@IndexModel.InputDate(Model.Today)" value="@Model.Inicio" /></label>

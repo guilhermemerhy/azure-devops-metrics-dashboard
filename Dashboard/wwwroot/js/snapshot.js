@@ -1,4 +1,5 @@
 (() => {
+    if (window.filterPreferences?.restoring) return;
     const status = document.getElementById("snapshot-status");
     if (status.dataset.enabled !== "true") {
         status.hidden = true;

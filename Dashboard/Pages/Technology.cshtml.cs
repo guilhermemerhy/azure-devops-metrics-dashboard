@@ -27,6 +27,8 @@ public sealed class TechnologyModel(BackgroundMetrics source, IOptions<AzureDevO
         if (SnapshotResponse.Status(this, snapshot, version) is { } status)
             return status;
         Repositories = snapshot.Data!.OrderBy(repo => repo.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var available = Repositories.Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Repositorio = Repositorio.Where(available.Contains).ToArray();
         return await SnapshotResponse.RenderAsync(this, "_TechnologyContent");
     }
 

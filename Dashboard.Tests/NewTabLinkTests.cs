@@ -35,16 +35,26 @@ public sealed class NewTabLinkTests
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
-        CheckLinks(await client.GetStringAsync("/", timeout.Token), client.BaseAddress, "href=\"/feature-flags\"");
-        CheckLinks(await client.GetStringAsync("/feature-flags", timeout.Token), client.BaseAddress, "href=\"/\"");
-        CheckLinks(await client.GetStringAsync("/tecnologia", timeout.Token), client.BaseAddress, "href=\"/tecnologia\"");
+        var dashboard = await client.GetStringAsync("/", timeout.Token);
+        var flags = await client.GetStringAsync("/feature-flags", timeout.Token);
+        var catalog = await client.GetStringAsync("/tecnologia", timeout.Token);
+        CheckLinks(dashboard, client.BaseAddress, "href=\"/feature-flags\"");
+        CheckLinks(flags, client.BaseAddress, "href=\"/\"");
+        CheckLinks(catalog, client.BaseAddress, "href=\"/tecnologia\"");
+        CheckFilterPreferences(dashboard, "dashboard", "/");
+        CheckFilterPreferences(flags, "flags", "/feature-flags");
+        CheckFilterPreferences(catalog, "technology", "/tecnologia");
         CheckLinks(await ReadFragment("/?handler=Data"), client.BaseAddress, "href=\"#aprovacoes-prd\"");
         CheckLinks(await ReadFragment("/feature-flags?handler=Data"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
         CheckLinks(await ReadFragment("/feature-flags?handler=Debt"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
-        var technology = await ReadFragment("/tecnologia?handler=Data&Repositorio=commerce");
+        var technology = await ReadFragment("/tecnologia?handler=Data&Repositorio=commerce&Repositorio=removed");
         Assert.Contains("net10.0", technology);
         Assert.Contains("21.2.4", technology);
         Assert.DoesNotContain("net8.0", technology);
+        Assert.Contains("net8.0", await ReadFragment("/tecnologia?handler=Data&Repositorio=removed"));
+        var staleFilters = await ReadFragment("/?handler=Data&Repositorio=removed");
+        Assert.Contains("Repositórios selecionados que não estão mais disponíveis foram ignorados.", WebUtility.HtmlDecode(staleFilters));
+        Assert.Contains("href=\"#aprovacoes-prd\"", staleFilters);
 
         async Task<string> ReadFragment(string path)
         {
@@ -62,6 +72,12 @@ public sealed class NewTabLinkTests
                 return json.RootElement.GetProperty("html").GetString()!;
             }
         }
+    }
+
+    private static void CheckFilterPreferences(string html, string page, string path)
+    {
+        Assert.Matches($"""<head>[\s\S]*<script\b[^>]*src="/js/filter-preferences\.js[^"]*"[^>]*data-page="{page}"[^>]*>""", html);
+        Assert.Matches($"""<a\b(?=[^>]*data-clear-filters)(?=[^>]*href="{Regex.Escape(path)}")[^>]*>Limpar filtros</a>""", html);
     }
 
     private static void CheckLinks(string html, Uri origin, string expectedDestination)

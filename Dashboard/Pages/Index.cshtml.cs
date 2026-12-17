@@ -50,10 +50,12 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
         var data = snapshot.Data!;
         Loading = false;
         SetRepositories(data.Repositories);
-        if (!query!.RepositoryIds.IsSubsetOf(Repositories.Select(r => r.Id)))
+        var available = Repositories.Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ignoredRepositories = !query!.RepositoryIds.IsSubsetOf(available);
+        if (ignoredRepositories)
         {
-            Error = "Um ou mais repositórios selecionados não estão disponíveis no projeto.";
-            return await SnapshotResponse.RenderAsync(this, "_IndexContent");
+            Repositorio = Repositorio.Where(available.Contains).ToArray();
+            query = query with { RepositoryIds = Repositorio.ToHashSet(StringComparer.OrdinalIgnoreCase) };
         }
         SetMetrics(data, query, layer);
         ProductionAvailable = data.ProductionEnvironmentFound;
@@ -61,6 +63,8 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
             Notice = "Nenhum deploy clássico concluído foi encontrado nos ambientes de produção configurados a partir do início do período.";
         else if (Comparison.Sum(group => group.Metrics.UnmappedDeployments) is > 0 and var unmapped)
             Notice = $"Deploys em PRD sem repositório identificado: {unmapped:N0}. Entram nos indicadores da camada, mas não na tabela por repositório.";
+        if (ignoredRepositories)
+            Notice = $"Repositórios selecionados que não estão mais disponíveis foram ignorados. {Notice}".TrimEnd();
         return await SnapshotResponse.RenderAsync(this, "_IndexContent");
     }
 

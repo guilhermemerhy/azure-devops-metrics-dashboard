@@ -52,7 +52,7 @@
         {
             <p>@(Model.Boards is null ? "Não foi possível carregar os boards do Azure DevOps." : "Nenhum board disponível para a configuração atual.")</p>
         }
-        <p id="flag-filter-hint">Os filtros se aplicam às listas e à dívida de Feature Flags.</p>
+        <p id="flag-filter-hint">Os filtros se aplicam às listas e à dívida de Feature Flags. <a asp-page="/FeatureFlags" data-clear-filters>Limpar filtros</a></p>
     </div>
 
     @if (Model.Loading)

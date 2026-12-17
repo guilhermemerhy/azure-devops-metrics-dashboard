@@ -88,6 +88,10 @@ Dashboard e Feature Flags abrem sem aguardar o Azure DevOps. A coleta em segundo
 - A coleta incremental reaproveita builds, pushes, tentativas de release e PRs completados, com sobreposição de dez minutos para absorver atrasos. Consulta novamente PRs ativos e busca deploys modificados, inclusive quando uma aprovação pós-deploy é decidida. Para PRs completados, alterações, linhas e medições de threads são reutilizadas pelo ID do PR e commit de merge; comparações de commits para lead time também são reutilizadas.
 - `AzureDevOps__MaxConcurrency`: limite de chamadas HTTP simultâneas por instância (padrão 8, entre 1 e 32). HTTP 429 e 503 têm até três novas tentativas com espera exponencial, jitter e respeito ao `Retry-After`, dentro do timeout do cliente.
 
+### Preferências dos filtros
+
+Dashboard, Feature Flags e Tecnologia lembram separadamente os últimos filtros aplicados e a ordenação das tabelas que oferecem esse controle. As preferências ficam no navegador (`localStorage`), sem prazo de expiração definido pela aplicação. Elas são restauradas ao voltar à tela no mesmo navegador, perfil e endereço. Se a URL já especificar filtros ou ordenação, ela tem prioridade. Use **Limpar filtros** para voltar ao padrão e apagar as preferências daquela tela.
+
 ## Separar Frontend e Backend
 
 Em **Camada**, **Todas** compara os indicadores, o DORA e as tendências sem somar Frontend e Backend. A tabela mostra Frontend apenas para repositórios cuja branch padrão contém uma das pastas configuradas. Se nenhum repositório do filtro tiver Frontend, o dashboard mostra somente Backend. Ao pesquisar repositórios, é possível adicionar todos os resultados visíveis sem perder a seleção anterior.
