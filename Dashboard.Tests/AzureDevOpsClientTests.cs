@@ -408,9 +408,37 @@ public sealed class AzureDevOpsClientTests
         }
     }
 
+    [Fact]
+    public async Task FindsCurrentManualPostDeployApprovalsOutsideTheDashboardWindow()
+    {
+        using var handler = new AzureFixture(includeInactive: true, pendingProduction: true, pendingApprovals: true);
+        using var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "fixture-only");
+        var source = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "Meu Projeto", ProductionEnvironments = ["prd"]
+        }));
+        var query = new MetricsQuery(new(2025, 3, 1), new(2025, 3, 14), Granularity.Week, new HashSet<string>());
+
+        var data = await source.CollectAsync(query, _ => { }, CancellationToken.None);
+
+        var row = Assert.Single(data.PendingPostDeployApprovals!);
+        Assert.Equal("api", row.RepositoryId);
+        Assert.Equal(MetricLayer.Backend, row.Layer);
+        Assert.Equal("Release-31", row.Details.Release);
+        Assert.Equal("PRD", row.Details.Environment);
+        Assert.EndsWith("releaseId=31", row.Details.Url);
+        Assert.Equal(new[] { "Ana", "Diego" }, row.Approvers);
+        Assert.Equal(new DateTimeOffset(2025, 2, 26, 10, 0, 0, TimeSpan.Zero), row.WaitingSince);
+        Assert.Equal(TimeSpan.FromHours(48), row.WaitAt(new(2025, 2, 28, 10, 0, 0, TimeSpan.Zero)));
+        Assert.DoesNotContain(data.Deployments, attempt => attempt.Details?.Release == "Release-31");
+        Assert.Equal(2, handler.Paths.Count(path => path.Contains("/release/approvals?")));
+    }
+
     private sealed class AzureFixture(bool includeInactive = false, string? classicAttempts = null,
         bool monorepoBuild = false, bool? frontendFolder = null, bool pendingProduction = false,
-        bool frontendLookupUnavailable = false, string apiName = "API", string? productionComparison = null) : HttpMessageHandler
+        bool frontendLookupUnavailable = false, string apiName = "API", string? productionComparison = null,
+        bool pendingApprovals = false) : HttpMessageHandler
     {
         public ConcurrentBag<string> Paths { get; } = [];
 
@@ -601,6 +629,31 @@ public sealed class AzureDevOpsClientTests
                 case "git/repositories/web/pushes":
                     rows = "";
                     break;
+                case "release/approvals":
+                    Assert.Equal("pending", query["statusFilter"]);
+                    Assert.Equal("postDeploy", query["typeFilter"]);
+                    Assert.Equal("100", query["top"]);
+                    Assert.False(query.ContainsKey("minModifiedTime"));
+                    if (!pendingApprovals)
+                    {
+                        rows = "";
+                        break;
+                    }
+                    nextPage = !query.ContainsKey("continuationToken");
+                    rows = nextPage
+                        ? """
+                            {"status":"pending","approvalType":"postDeploy","attempt":1,"release":{"id":31,"name":"Release-31"},"releaseEnvironment":{"id":53,"name":"PRD"},"createdOn":"2025-02-27T10:00:00Z","approver":{"displayName":"Diego"}},
+                            {"status":"pending","approvalType":"postDeploy","release":{"id":32},"releaseEnvironment":{"id":53,"name":"PRD"}},
+                            {"status":"pending","approvalType":"preDeploy","release":{"id":33},"releaseEnvironment":{"id":53,"name":"PRD"}},
+                            {"status":"pending","approvalType":"postDeploy","release":{"id":34},"releaseEnvironment":{"id":53,"name":"QA"}}
+                            """
+                        : """
+                            {"status":"Pending","approvalType":"PostDeploy","attempt":1,"release":{"id":31,"name":"Release-31"},"releaseEnvironment":{"id":53,"name":"PRD"},"createdOn":"2025-02-26T10:00:00Z","approver":{"displayName":"Ana"}},
+                            {"status":"approved","approvalType":"postDeploy","release":{"id":35},"releaseEnvironment":{"id":53,"name":"PRD"}},
+                            {"status":"pending","approvalType":"postDeploy","isAutomated":true,"release":{"id":36},"releaseEnvironment":{"id":53,"name":"PRD"}},
+                            {"status":"pending","approvalType":"postDeploy","release":{"id":37,"status":"abandoned"},"releaseEnvironment":{"id":53,"name":"PRD"}}
+                            """;
+                    break;
                 case "release/deployments":
                     Assert.Equal("100", query["$top"]);
                     Assert.Equal("false", query["latestAttemptsOnly"]);
@@ -627,11 +680,21 @@ public sealed class AzureDevOpsClientTests
                             """;
                     if (!nextPage && includeInactive)
                         rows += """,{"id":5,"completedOn":"2025-03-04T12:00:00Z","deploymentStatus":"succeeded","release":{"id":23},"releaseEnvironment":{"name":"PRD"}}""";
+                    if (!nextPage && pendingApprovals)
+                        rows += """,{"id":6,"completedOn":"2025-03-04T12:00:00Z","deploymentStatus":"succeeded","release":{"id":31,"name":"Release-31"},"releaseEnvironment":{"name":"PRD"},"postDeployApprovals":[{"status":"pending"}]}""";
                     if (frontendFolder.HasValue)
                         rows = rows.Replace("Pipeline API", "Pipeline Web", StringComparison.Ordinal);
                     break;
                 case "release/releases":
                     Assert.Equal("artifacts", query["$expand"]);
+                    if (pendingApprovals && query["releaseIdFilter"] == "31,32")
+                    {
+                        rows = """
+                            {"id":31,"artifacts":[{"type":"Build","isPrimary":true,"definitionReference":{"version":{"id":"41"}}}]},
+                            {"id":32,"artifacts":[{"type":"Build","isPrimary":true,"definitionReference":{"version":{"id":"43"}}}]}
+                            """;
+                        break;
+                    }
                     if (!pendingProduction || query["releaseIdFilter"] != "22")
                         Assert.Equal(includeInactive ? "21,22,23" : "21,22", query["releaseIdFilter"]);
                     rows = """

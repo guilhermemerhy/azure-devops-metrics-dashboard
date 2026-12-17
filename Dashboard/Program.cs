@@ -29,6 +29,7 @@ builder.Services.AddOptions<AzureDevOpsOptions>()
     .Validate(o => o.MaxConcurrency is >= 1 and <= 32 && o.CacheMinutes is >= 0 and <= 60,
         "Configure AzureDevOps:MaxConcurrency entre 1 e 32 e AzureDevOps:CacheMinutes entre 0 e 60.")
     .Validate(o => o.RefreshMinutes is >= 1 and <= 60, "Configure AzureDevOps:RefreshMinutes entre 1 e 60.")
+    .Validate(o => o.PendingPostDeployWarningHours > 0, "Configure AzureDevOps:PendingPostDeployWarningHours com um número positivo de horas.")
     .Validate(o => o.DemoMode || (!string.IsNullOrWhiteSpace(o.Organization)
         && !string.IsNullOrWhiteSpace(o.Project) && !string.IsNullOrWhiteSpace(azureDevOpsPat)
         && o.ProductionEnvironments.Any(n => !string.IsNullOrWhiteSpace(n))),

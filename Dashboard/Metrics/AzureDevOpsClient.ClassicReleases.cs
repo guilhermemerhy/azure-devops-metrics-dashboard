@@ -26,9 +26,25 @@ public sealed partial class AzureDevOpsClient
     private async Task<(int AttemptId, Deployment Deployment)[]> MapClassicAttempts(ClassicOutcome[] outcomes, List<BuildDto> builds,
         HashSet<string> inactiveIds, CancellationToken token)
     {
-        var releaseIds = outcomes.Select(outcome => outcome.Attempt.Release?.Id).OfType<int>().Where(id => id > 0).Distinct();
+        var releaseBuilds = await ResolveClassicBuilds(outcomes.Select(row => row.Attempt.Release?.Id).OfType<int>(), builds, token);
+        var deployments = new List<(int, Deployment)>();
+        foreach (var (attempt, finished, succeeded, rejected) in outcomes)
+        {
+            var build = releaseBuilds.GetValueOrDefault(attempt.Release?.Id ?? 0);
+            var git = GitBuildRepository(build);
+            if (IsExcludedBuildRepository(git, inactiveIds))
+                continue;
+            deployments.Add((attempt.Id, new(git?.Id, finished, build?.SourceBranch, build?.SourceVersion,
+                succeeded, attempt.ReleaseDefinition?.Id, attempt.DefinitionEnvironmentId,
+                ClassicDetails(attempt.Release, attempt.ReleaseDefinition, attempt.ReleaseEnvironment?.Name), PostDeploymentRejected: rejected)));
+        }
+        return deployments.ToArray();
+    }
+
+    private async Task<Dictionary<int, BuildDto>> ResolveClassicBuilds(IEnumerable<int> releaseIds, List<BuildDto> builds, CancellationToken token)
+    {
         var releaseArtifacts = new ConcurrentDictionary<int, BuildArtifact>();
-        await Parallel.ForEachAsync(releaseIds.Chunk(PageSize), Parallelism(token), async (ids, ct) =>
+        await Parallel.ForEachAsync(releaseIds.Where(id => id > 0).Distinct().Chunk(PageSize), Parallelism(token), async (ids, ct) =>
         {
             var releases = await ReadPages<ClassicRelease>("release/releases", new()
             {
@@ -63,24 +79,20 @@ public sealed partial class AzureDevOpsClient
                 byId.TryAdd(build.Id, build);
         });
 
-        var deployments = new List<(int, Deployment)>();
-        foreach (var (attempt, finished, succeeded, rejected) in outcomes)
-        {
-            BuildDto? build = null;
-            if (releaseArtifacts.TryGetValue(attempt.Release?.Id ?? 0, out var artifact))
-                byId.TryGetValue(artifact.BuildId, out build);
-            var git = build?.Repository is { Type: "TfsGit" } repo ? repo : null;
-            if (git is not null && (inactiveIds.Contains(git.Id) || (git.Name is not null && _excludedRepositories.Contains(git.Name))))
-                continue;
-            deployments.Add((attempt.Id, new(git?.Id, finished, build?.SourceBranch, build?.SourceVersion,
-                succeeded, attempt.ReleaseDefinition?.Id, attempt.DefinitionEnvironmentId,
-                new(attempt.Release?.Name, attempt.ReleaseDefinition?.Name, attempt.ReleaseEnvironment?.Name,
-                    attempt.Release?.Id is > 0 and var releaseId
-                        ? FormattableString.Invariant($"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_releaseProgress?_a=release-pipeline-progress&releaseId={releaseId}")
-                        : null), PostDeploymentRejected: rejected)));
-        }
-        return deployments.ToArray();
+        return releaseArtifacts.Where(entry => byId.ContainsKey(entry.Value.BuildId))
+            .ToDictionary(entry => entry.Key, entry => byId[entry.Value.BuildId]);
     }
+
+    private static BuildRepository? GitBuildRepository(BuildDto? build) =>
+        build?.Repository is { Type: "TfsGit" } repo ? repo : null;
+
+    private bool IsExcludedBuildRepository(BuildRepository? git, HashSet<string> inactiveIds) =>
+        git is not null && (inactiveIds.Contains(git.Id) || (git.Name is not null && _excludedRepositories.Contains(git.Name)));
+
+    private DeploymentDetails ClassicDetails(ClassicReleaseReference? release, ClassicReleaseReference? definition, string? environment) =>
+        new(release?.Name, definition?.Name, environment, release?.Id is > 0 and var id
+            ? FormattableString.Invariant($"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_releaseProgress?_a=release-pipeline-progress&releaseId={id}")
+            : null);
 
     private sealed record ClassicAttempt(int Id, string? DeploymentStatus, DateTimeOffset? CompletedOn, DateTimeOffset? LastModifiedOn,
         ClassicReleaseReference? Release, ClassicReleaseReference? ReleaseDefinition, ClassicEnvironment? ReleaseEnvironment, int? DefinitionEnvironmentId,

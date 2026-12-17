@@ -109,8 +109,16 @@ public sealed class DemoMetricsSource(TimeProvider clock, IOptions<AzureDevOpsOp
             new("infra-platform", "main", 4, now.AddDays(-12), null, null)
         ];
         var monitored = Repositories.Where(IsMonitored).ToArray();
+        PendingPostDeployApproval[] approvals =
+        [
+            new("commerce", MetricLayer.Backend, new("Release-142", "Entrega API", "PRD", null),
+                ["Ana Ribeiro", "Diego Santos"], now.AddHours(-31)),
+            new("portal", MetricLayer.Frontend, new("Release-213", "Entrega Web", "PRD", null),
+                ["Bruno Costa"], now.AddHours(-3))
+        ];
         return Task.FromResult(new SourceData(monitored, prs, pushes, builds, deployments,
             ProductionEnvironmentFound: monitored.Length > 0,
-            PendingProduction: pending.Where(row => monitored.Any(repo => repo.Id == row.RepositoryId)).ToArray()));
+            PendingProduction: pending.Where(row => monitored.Any(repo => repo.Id == row.RepositoryId)).ToArray(),
+            PendingPostDeployApprovals: approvals.Where(row => monitored.Any(repo => repo.Id == row.RepositoryId)).ToArray()));
     }
 }

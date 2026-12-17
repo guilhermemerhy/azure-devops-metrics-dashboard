@@ -40,7 +40,14 @@ public sealed record SourceData(
     IReadOnlyList<BuildRun> Builds,
     IReadOnlyList<Deployment> Deployments,
     bool ProductionEnvironmentFound = true,
-    IReadOnlyList<PendingProduction>? PendingProduction = null);
+    IReadOnlyList<PendingProduction>? PendingProduction = null,
+    IReadOnlyList<PendingPostDeployApproval>? PendingPostDeployApprovals = null);
+
+public sealed record PendingPostDeployApproval(string? RepositoryId, MetricLayer Layer, DeploymentDetails Details,
+    IReadOnlyList<string> Approvers, DateTimeOffset? WaitingSince)
+{
+    public TimeSpan? WaitAt(DateTimeOffset now) => WaitingSince is { } since ? (since > now ? TimeSpan.Zero : now - since) : null;
+}
 
 public sealed record PendingProduction(string RepositoryId, string Branch, int? CommitCount,
     DateTimeOffset? WaitingSince, DateTimeOffset? LastDeployAt, string? WaitingCommitUrl, bool WaitingSinceMerge = false)
@@ -65,6 +72,7 @@ public sealed class AzureDevOpsOptions
     public int CacheMinutes { get; set; } = 5;
     public int MaxConcurrency { get; set; } = 8;
     public int RefreshMinutes { get; set; } = 5;
+    public int PendingPostDeployWarningHours { get; set; } = 24;
     public string[] FrontendFolders { get; set; } = ["Angular"];
 
     internal HashSet<string> RepositoryExclusions() => ExcludedRepositories

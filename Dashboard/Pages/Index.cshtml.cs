@@ -26,6 +26,9 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
         && (Repositorio.Length == 0 || Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)));
     public DeliveryActivity? Delivery { get; private set; }
     public IReadOnlyList<PendingProduction>? PendingProduction { get; private set; }
+    public IReadOnlyList<PendingPostDeployApproval>? PendingPostDeployApprovals { get; private set; }
+    public int PendingApprovalWarningHours => options.Value.PendingPostDeployWarningHours;
+    public DateTimeOffset ApprovalSnapshotAt { get; private set; }
     public IReadOnlyList<PullRequestGoal> Goals { get; private set; } = [];
     public IReadOnlyList<StalePullRequest> StaleRequests { get; private set; } = [];
     public int StaleDays => flowOptions.Value.StaleDays;
@@ -115,6 +118,11 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
         }
         var layers = layer is { } selected ? [selected] : Repositories.Any(repo => ids.Contains(repo.Id) && repo.HasFrontend)
             ? Enum.GetValues<MetricLayer>() : [MetricLayer.Backend];
+        ApprovalSnapshotAt = clock.GetUtcNow();
+        PendingPostDeployApprovals = data.PendingPostDeployApprovals?
+            .Where(row => (layer is null || row.Layer == layer)
+                && (query.IncludesAllRepositories || row.RepositoryId is { } repoId && ids.Contains(repoId)))
+            .OrderBy(row => row.WaitingSince is null).ThenBy(row => row.WaitingSince).ToArray();
         var slices = layers
             .Select(value => (Layer: value, Data: MetricLayers.Select(data, ids, value, query.IncludesAllRepositories))).ToArray();
         Comparison = slices.Select(slice => new LayerMetrics(slice.Layer,

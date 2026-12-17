@@ -180,6 +180,10 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
         var pending = publishBasic is null ? null : LoadPendingProduction(active, builds.Result, inactiveIds, cancellationToken);
         if (pending is not null)
             remaining.Add(pending);
+        var approvals = publishBasic is null ? null
+            : LoadPendingPostDeployApprovals(builds.Result, inactiveIds, backendOnly, hasFrontend, cancellationToken);
+        if (approvals is not null)
+            remaining.Add(approvals);
         var all = Task.WhenAll(remaining);
         while (remaining.Count != 0)
         {
@@ -199,6 +203,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
             return basic with
             {
                 PendingProduction = pending is { IsCompletedSuccessfully: true } ? pending.Result : null,
+                PendingPostDeployApprovals = approvals is { IsCompletedSuccessfully: true } ? approvals.Result : null,
                 PullRequests = basic.PullRequests.Select((pr, index) => pr with
                 {
                     LinesChanged = lineResults?[index], ReviewHours = reviewResults?[index]?.Review,
@@ -292,12 +297,12 @@ public sealed partial class AzureDevOpsClient(HttpClient http, IOptions<AzureDev
     }
 
     private async Task<List<T>> ReadPages<T>(string path, Dictionary<string, string?> parameters, PageKind kind,
-        CancellationToken token, string? scope = null)
+        CancellationToken token, string? scope = null, string pageSizeParameter = "$top")
     {
         var result = new List<T>();
         var seenTokens = new HashSet<string>(StringComparer.Ordinal);
         if (path != "git/repositories")
-            parameters["$top"] = PageSize.ToString(CultureInfo.InvariantCulture);
+            parameters[pageSizeParameter] = PageSize.ToString(CultureInfo.InvariantCulture);
 
         while (true)
         {

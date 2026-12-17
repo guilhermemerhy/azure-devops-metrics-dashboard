@@ -197,6 +197,8 @@ td { font-variant-numeric: tabular-nums; }
 .flag-board-option input { width: 15px; min-height: 15px; flex: none; accent-color: var(--blue); }
 .flag-panel { margin-top: 21px; }
 .pending-production-card { max-width: 300px; margin-bottom: 12px; }
+.approval-warning { border-color: #e3b066; }
+.approval-overdue { display: inline-block; margin-inline-start: 5px; padding: 2px 6px; border-radius: 5px; background: #fff1da; color: #79400a; font-size: 12px; }
 .flag-filter + .flag-panel { margin-top: 10px; }
 .flag-table, .flag-table th:first-child { text-align: left; }
 .flag-table th, .flag-table td { padding: 13px 15px; }

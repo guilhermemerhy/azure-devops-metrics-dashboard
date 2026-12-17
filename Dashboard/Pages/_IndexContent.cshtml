@@ -93,6 +93,7 @@
         <nav class="section-nav" aria-label="Seções do dashboard">
             <a href="#visao-geral">Visão geral</a>
             <a href="#dora">DORA</a>
+            <a href="#aprovacoes-prd">Aprovações em PRD</a>
             <a href="#tendencias">Tendências</a>
             <a href="#pendencias-prd">Aguardando produção</a>
             @if (Model.Delivery is null)
@@ -168,6 +169,8 @@
                 }
             </div>
         </section>
+
+        <partial name="_PendingPostDeployApprovals" model="Model" />
 
         <section class="charts analysis-section" id="tendencias" aria-label="Gráficos">
             <article class="panel chart-panel">

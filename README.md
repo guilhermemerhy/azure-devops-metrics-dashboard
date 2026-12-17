@@ -129,6 +129,12 @@ Nos releases clássicos, tentativas canceladas ou abandonadas e tentativas com a
 
 As faixas do preview são referências heurísticas (Elite/Alta/Média/Baixa), não uma classificação oficial do time. Frequência: ≥1/dia, ≥1/semana, ≥1/mês de 30 dias, abaixo disso. Lead time: <24 h, <7 dias, <30 dias, acima. Falha: ≤5%, ≤10%, ≤15%, acima. MTTR: <1 h, <24 h, <7 dias, acima.
 
+## Aprovações pós-deploy pendentes
+
+O quadro abaixo de DORA mostra a fila atual de aprovações manuais pós-deploy em ambientes de produção configurados. Cada linha representa uma etapa de um release clássico (release, ambiente e tentativa), agrupa os aprovadores pendentes e calcula a espera desde a criação da aprovação pendente mais antiga. Os filtros de repositório e camada se aplicam; o período não. Releases sem repositório identificável aparecem apenas quando nenhum repositório está selecionado.
+
+O aviso visual aparece após 24 horas por padrão. Use `AzureDevOps__PendingPostDeployWarningHours` para definir outro limite em horas. A fila é consultada em segundo plano com o mesmo escopo **Release (Read)**, não envia notificações e não inclui aprovações de pipelines YAML. Aprovações pendentes não são classificadas como falhas.
+
 ## Mudanças aguardando produção
 
 Usa a branch padrão se for `main` ou `master`; caso contrário, procura `main` e depois `master`. Conta os commits alcançáveis na branch mas não no commit do artefato Build do último deploy clássico bem-sucedido no ambiente de produção configurado. Se a listagem não confirmar o resultado para dois commits diferentes, consulta a diferença entre os commits no Git para obter a contagem. A tabela respeita os repositórios selecionados e é independente do período e da camada: o histórico e a branch são do repositório inteiro. **Dias sem publicar em PRD** conta os dias corridos em UTC desde o primeiro commit pendente posterior ao último deploy bem-sucedido. Por exemplo, se um commit de 05/12 foi publicado em 08/12 e outro de 10/12 não foi publicado, a espera começa em 10/12. Se a data não puder ser obtida dos commits, a tabela usa e sinaliza a data do primeiro merge posterior comprovadamente na branch e ausente do commit publicado. Sem deploy associado ao repositório, a espera começa no commit mais antigo da branch e a tabela indica **Sem deploy registrado**. Quando não for possível confirmar a contagem, a interface indica comparação indisponível, em vez de assumir zero. Deploys YAML, artefatos não identificados e cherry-picks não são inferidos.

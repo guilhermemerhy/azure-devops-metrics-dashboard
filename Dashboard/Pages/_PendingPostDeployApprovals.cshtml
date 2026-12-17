@@ -1,0 +1,66 @@
+@model IndexModel
+@{
+    var rows = Model.PendingPostDeployApprovals;
+    var names = Model.Repositories.ToDictionary(repo => repo.Id, repo => repo.Name, StringComparer.OrdinalIgnoreCase);
+    var oldestWait = rows?.FirstOrDefault()?.WaitAt(Model.ApprovalSnapshotAt);
+    string Elapsed(TimeSpan? wait) => wait is { } time
+        ? time.TotalHours < 1 ? "< 1 h" : IndexModel.Duration(time.TotalHours, "h")
+        : "—";
+}
+<section class="flow-section analysis-section" id="aprovacoes-prd" aria-labelledby="pending-approvals-title">
+    <div class="section-heading">
+        <div>
+            <h2 id="pending-approvals-title">Aprovações pós-deploy pendentes <partial name="_MetricHelp" model='"pendingApprovals"' /></h2>
+            <p>Pendências atuais em PRD, independentemente do período selecionado.</p>
+        </div>
+    </div>
+    <article class="panel card pending-production-card @(oldestWait?.TotalHours > Model.PendingApprovalWarningHours ? "approval-warning" : null)">
+        <h3>Etapas aguardando aprovação</h3>
+        <strong>@(rows is null ? "—" : IndexModel.Count(rows.Count))</strong>
+        <p>@(oldestWait is null ? "Sem tempo de espera disponível" : $"Maior espera: {Elapsed(oldestWait)}")</p>
+    </article>
+    <article class="panel repository-panel">
+        @if (rows is null)
+        {
+            <p class="table-empty">A lista de aprovações ainda não está disponível.</p>
+        }
+        else if (rows.Count == 0)
+        {
+            <p class="table-empty">Nenhuma aprovação pós-deploy pendente nos filtros selecionados.</p>
+        }
+        else
+        {
+            <div class="table-scroll" tabindex="0" role="region" aria-labelledby="pending-approvals-title">
+                <table class="flag-table">
+                    <thead><tr><th scope="col">Repositório</th><th scope="col">Release</th><th scope="col">Ambiente</th>
+                        <th scope="col">Aprovadores designados</th><th scope="col">Aguardando desde (UTC)</th>
+                        <th scope="col">Tempo de espera</th></tr></thead>
+                    <tbody>
+                    @foreach (var row in rows)
+                    {
+                        var release = row.Details.Release ?? "Abrir release";
+                        var wait = row.WaitAt(Model.ApprovalSnapshotAt);
+                        <tr>
+                            <th scope="row">@(row.RepositoryId is { } id ? names.GetValueOrDefault(id, "Não identificado") : "Não identificado")</th>
+                            <td>
+                                @if (row.Details.Url is { } link) { <a class="flag-work-item" href="@link" target="_blank" rel="noopener noreferrer">@release</a> }
+                                else { @(row.Details.Release ?? "—") }
+                            </td>
+                            <td>@row.Details.Environment</td>
+                            <td>@(row.Approvers.Count == 0 ? "Não informado" : string.Join(", ", row.Approvers))</td>
+                            <td>@(row.WaitingSince?.UtcDateTime.ToString("dd/MM/yyyy HH:mm") ?? "—")</td>
+                            <td>
+                                <strong>@Elapsed(wait)</strong>
+                                @if (wait?.TotalHours > Model.PendingApprovalWarningHours)
+                                {
+                                    <span class="approval-overdue">Acima de @Model.PendingApprovalWarningHours h</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </article>
+</section>
