@@ -43,7 +43,7 @@
                         <tr>
                             <th scope="row">@(row.RepositoryId is { } id ? names.GetValueOrDefault(id, "Não identificado") : "Não identificado")</th>
                             <td>
-                                @if (row.Details.Url is { } link) { <a class="flag-work-item" href="@link" target="_blank" rel="noopener noreferrer">@release</a> }
+                                @if (row.Details.Url is { } link) { <a class="flag-work-item" href="@link">@release</a> }
                                 else { @(row.Details.Release ?? "—") }
                             </td>
                             <td>@row.Details.Environment</td>
