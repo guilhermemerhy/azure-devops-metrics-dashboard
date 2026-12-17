@@ -13,7 +13,7 @@ namespace Dashboard.Tests;
 public sealed class NewTabLinkTests
 {
     [Fact]
-    public async Task PagesAndSnapshotFragmentsOpenLinksInNewTabs()
+    public async Task PagesAndSnapshotFragmentsOpenOnlyExternalLinksInNewTabs()
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -35,11 +35,11 @@ public sealed class NewTabLinkTests
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
-        CheckLinks(await client.GetStringAsync("/", timeout.Token), "href=\"/feature-flags\"");
-        CheckLinks(await client.GetStringAsync("/feature-flags", timeout.Token), "href=\"/\"");
-        CheckLinks(await ReadFragment("/?handler=Data"), "#aprovacoes-prd");
-        CheckLinks(await ReadFragment("/feature-flags?handler=Data"), "https://dev.azure.com/example/_workitems/edit/");
-        CheckLinks(await ReadFragment("/feature-flags?handler=Debt"), "https://dev.azure.com/example/_workitems/edit/");
+        CheckLinks(await client.GetStringAsync("/", timeout.Token), client.BaseAddress, "href=\"/feature-flags\"");
+        CheckLinks(await client.GetStringAsync("/feature-flags", timeout.Token), client.BaseAddress, "href=\"/\"");
+        CheckLinks(await ReadFragment("/?handler=Data"), client.BaseAddress, "href=\"#aprovacoes-prd\"");
+        CheckLinks(await ReadFragment("/feature-flags?handler=Data"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
+        CheckLinks(await ReadFragment("/feature-flags?handler=Debt"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
 
         async Task<string> ReadFragment(string path)
         {
@@ -59,14 +59,22 @@ public sealed class NewTabLinkTests
         }
     }
 
-    private static void CheckLinks(string html, string expectedDestination)
+    private static void CheckLinks(string html, Uri origin, string expectedDestination)
     {
-        var links = Regex.Matches(html, """<a\b[^>]*\bhref="[^"]+"[^>]*>""");
+        var links = Regex.Matches(html, """<a\b[^>]*\bhref="([^"]+)"[^>]*>""");
         Assert.Contains(links, link => link.Value.Contains(expectedDestination, StringComparison.Ordinal));
         Assert.All(links, link =>
         {
-            Assert.Contains("target=\"_blank\"", link.Value);
-            Assert.Contains("rel=\"noopener noreferrer\"", link.Value);
+            var href = WebUtility.HtmlDecode(link.Groups[1].Value);
+            if (Uri.TryCreate(origin, href, out var destination)
+                && destination.Scheme is "http" or "https"
+                && destination.GetLeftPart(UriPartial.Authority) != origin.GetLeftPart(UriPartial.Authority))
+            {
+                Assert.Contains("target=\"_blank\"", link.Value);
+                Assert.Contains("rel=\"noopener noreferrer\"", link.Value);
+            }
+            else
+                Assert.DoesNotContain("target=\"_blank\"", link.Value);
         });
     }
 
