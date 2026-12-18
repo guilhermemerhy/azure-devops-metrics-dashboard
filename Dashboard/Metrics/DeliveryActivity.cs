@@ -4,8 +4,6 @@ public sealed record ApproverCount(string Name, int Approvals);
 public sealed record DeliveryActivity(IReadOnlyList<ApproverCount> Approvers, IReadOnlyList<PullRequest> Completed,
     IReadOnlyList<Deployment> Deployments)
 {
-    public const int DetailLimit = 50;
-
     public static DeliveryActivity Select(SourceData data, MetricsQuery query)
     {
         var repositories = data.Repositories.Where(repo => query.IncludesRepository(repo.Id))
@@ -21,8 +19,7 @@ public sealed record DeliveryActivity(IReadOnlyList<ApproverCount> Approvers, IR
             .ToArray();
         var deployments = data.Deployments.Where(deployment => query.Contains(deployment.Finished)
                 && (query.IncludesAllRepositories || (deployment.RepositoryId is { } id && repositories.Contains(id))))
-            .OrderByDescending(deployment => deployment.Finished)
-            .Take(DetailLimit).ToArray();
-        return new(approvers, completed.Take(DetailLimit).ToArray(), deployments);
+            .OrderByDescending(deployment => deployment.Finished).ToArray();
+        return new(approvers, completed, deployments);
     }
 }

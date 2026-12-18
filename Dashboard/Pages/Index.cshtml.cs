@@ -3,10 +3,29 @@ using Dashboard.Metrics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace Dashboard.Pages;
 
 public sealed record LayerMetrics(MetricLayer Layer, DashboardMetrics Metrics);
+
+public sealed record DeliveryPage(int Number, int Size, int Total)
+{
+    public static IReadOnlyList<int> Sizes { get; } = [20, 50, 100];
+    public int PageCount => CountPages(Total, Size);
+    public int Offset => (Number - 1) * Size;
+    public int LastItem => Offset + Math.Min(Size, Total - Offset);
+
+    public static DeliveryPage Create(int? number, int? size, int total)
+    {
+        var pageSize = size is { } requested && Sizes.Contains(requested) ? requested : Sizes[0];
+        return new(Math.Clamp(number ?? 1, 1, CountPages(total, pageSize)), pageSize, total);
+    }
+
+    private static int CountPages(int total, int size) => Math.Max(1, (total - 1) / size + 1);
+}
+
+public sealed record DeliveryPager(DeliveryPage Page, string Label, Func<int, int, string> Url);
 
 public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOptions<AzureDevOpsOptions> options,
     IOptions<PullRequestGoalOptions> goalOptions, IOptions<PullRequestFlowOptions> flowOptions) : PageModel
@@ -16,6 +35,10 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
     [BindProperty(SupportsGet = true)] public string? Agrupamento { get; set; }
     [BindProperty(SupportsGet = true)] public string[] Repositorio { get; set; } = [];
     [BindProperty(SupportsGet = true)] public string? Camada { get; set; }
+    [BindProperty(SupportsGet = true)] public int? PaginaDeploys { get; set; }
+    [BindProperty(SupportsGet = true)] public int? PaginaPrs { get; set; }
+    [BindProperty(SupportsGet = true)] public int? TamanhoDeploys { get; set; }
+    [BindProperty(SupportsGet = true)] public int? TamanhoPrs { get; set; }
 
     public DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
     public bool DemoMode => options.Value.DemoMode;
@@ -25,6 +48,8 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
     public bool FrontendAvailable => Loading || Repositories.Any(repo => repo.FrontendSelectable
         && (Repositorio.Length == 0 || Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)));
     public DeliveryActivity? Delivery { get; private set; }
+    public DeliveryPage DeploysPage => DeliveryPage.Create(PaginaDeploys, TamanhoDeploys, Delivery?.Deployments.Count ?? 0);
+    public DeliveryPage CompletedPage => DeliveryPage.Create(PaginaPrs, TamanhoPrs, Delivery?.Completed.Count ?? 0);
     public IReadOnlyList<PendingProduction>? PendingProduction { get; private set; }
     public IReadOnlyList<PendingPostDeployApproval>? PendingPostDeployApprovals { get; private set; }
     public int PendingApprovalWarningHours => options.Value.PendingPostDeployWarningHours;
@@ -143,6 +168,22 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
     private void SetRepositories(IReadOnlyList<Repository> repositories)
     {
         Repositories = repositories.OrderBy(repo => repo.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    public string DeliveryPageUrl(bool deploys, int page, int size)
+    {
+        var parameters = new List<KeyValuePair<string, StringValues>>();
+        foreach (var filter in new[] { nameof(Inicio), nameof(Fim), nameof(Agrupamento), nameof(Repositorio), nameof(Camada) })
+            if (Request.Query.TryGetValue(filter, out var value))
+                parameters.Add(new(filter, value));
+
+        var deployment = DeploysPage;
+        var completed = CompletedPage;
+        parameters.Add(new(nameof(PaginaDeploys), (deploys ? page : deployment.Number).ToString(CultureInfo.InvariantCulture)));
+        parameters.Add(new(nameof(PaginaPrs), (deploys ? completed.Number : page).ToString(CultureInfo.InvariantCulture)));
+        parameters.Add(new(nameof(TamanhoDeploys), (deploys ? size : deployment.Size).ToString(CultureInfo.InvariantCulture)));
+        parameters.Add(new(nameof(TamanhoPrs), (deploys ? completed.Size : size).ToString(CultureInfo.InvariantCulture)));
+        return Url.Page("/Index") + QueryString.Create(parameters) + (deploys ? "#deployment-list-title" : "#completed-list-title");
     }
 
     public static string InputDate(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

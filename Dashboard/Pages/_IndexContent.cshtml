@@ -218,7 +218,7 @@
 
         <partial name="_PendingProduction" model="Model" />
 
-        @if (Model.Delivery is not { } delivery)
+        @if (Model.Delivery is null)
         {
             <section class="panel layer-detail-prompt analysis-section" id="entregas">
                 <div class="section-heading">
@@ -229,7 +229,7 @@
         }
         else
         {
-            <partial name="_DeliveryActivity" model="(delivery, Model.Repositories)" />
+            <partial name="_DeliveryActivity" model="Model" />
 
         <section class="flow-section analysis-section" id="metas-pr" aria-labelledby="flow-title">
             <div class="section-heading">

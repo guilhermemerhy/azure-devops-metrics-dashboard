@@ -82,6 +82,37 @@ public sealed class NewTabLinkTests
         Assert.Contains("Repositórios selecionados que não estão mais disponíveis foram ignorados.", WebUtility.HtmlDecode(staleFilters));
         Assert.Contains("href=\"#aprovacoes-prd\"", staleFilters);
 
+        const string deliveryFilters = "Inicio=2025-01-01&Fim=2025-12-31&Agrupamento=mes&Camada=Backend&Repositorio=commerce&Repositorio=catalogo";
+        var deliveries = await ReadFragment($"/?handler=Data&{deliveryFilters}");
+        var firstDeploys = DeliveryList(deliveries, "deployment-list-title");
+        var firstPrs = DeliveryList(deliveries, "completed-list-title");
+        Assert.Contains("1–20 de ", firstDeploys);
+        Assert.Contains("1–20 de ", firstPrs);
+        Assert.Equal(20, Regex.Matches(firstDeploys, "<tr>").Count - 1);
+        Assert.Equal(20, Regex.Matches(firstPrs, "<tr>").Count - 1);
+        var nextDeployPage = Regex.Match(firstDeploys, """<a href="([^"]+)" rel="next">""").Groups[1].Value;
+        var nextUrl = new Uri(client.BaseAddress, nextDeployPage);
+        Assert.EndsWith("#deployment-list-title", nextUrl.Fragment);
+        Assert.Contains("Repositorio=commerce&Repositorio=catalogo", nextUrl.Query);
+        Assert.Contains("PaginaPrs=1", nextUrl.Query);
+        Assert.Contains("PaginaDeploys=2", nextUrl.Query);
+        Assert.DoesNotContain("handler=", nextUrl.Query, StringComparison.OrdinalIgnoreCase);
+
+        var later = await ReadFragment($"/?handler=Data&{deliveryFilters}&PaginaDeploys=4&PaginaPrs=2&TamanhoPrs=50");
+        var laterDeploys = DeliveryList(later, "deployment-list-title");
+        var laterPrs = DeliveryList(later, "completed-list-title");
+        Assert.Contains("61–80 de ", laterDeploys);
+        Assert.Contains("51–100 de ", laterPrs);
+        Assert.Equal(20, Regex.Matches(laterDeploys, "<tr>").Count - 1);
+        Assert.Equal(50, Regex.Matches(laterPrs, "<tr>").Count - 1);
+        Assert.DoesNotContain(Regex.Match(firstPrs, "datetime=\"[^\"]+\"").Value, laterPrs);
+        var clamped = await ReadFragment($"/?handler=Data&{deliveryFilters}&PaginaDeploys=2147483647&PaginaPrs=-1&TamanhoPrs=999");
+        Assert.DoesNotContain("rel=\"next\"", DeliveryList(clamped, "deployment-list-title"));
+        Assert.Contains("1–20 de ", DeliveryList(clamped, "completed-list-title"));
+
+        static string DeliveryList(string html, string id) =>
+            WebUtility.HtmlDecode(Regex.Match(html, $@"id=""{id}""[\s\S]*?</article>").Value);
+
         async Task<string> ReadFragment(string path)
         {
             while (true)

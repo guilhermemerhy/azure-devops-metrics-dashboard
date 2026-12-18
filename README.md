@@ -163,7 +163,7 @@ A lista mostra os PRs ainda ativos dos repositórios selecionados, criados no in
 
 ## Entregas e aprovadores
 
-A seção **Deploys em produção e PRs completados** compara deploys bem-sucedidos e PRs completados por dia, semana ou mês. Mostra também até 50 tentativas recentes de deploy (incluindo falhas) e 50 PRs completados, respeitando o período e o filtro de repositório.
+A seção **Deploys em produção e PRs completados** compara deploys bem-sucedidos e PRs completados por dia, semana ou mês. As tabelas incluem todas as tentativas de deploy elegíveis (inclusive falhas) e todos os PRs completados no recorte, do mais recente ao mais antigo. Cada tabela tem paginação independente de 20, 50 ou 100 itens por página, respeitando os filtros de período, repositório e camada.
 
 O gráfico de **Aprovadores de pull requests** usa os votos de revisão registrados nos PRs completados no intervalo. Votos 10 (aprovado) ou 5 (aprovado com sugestões) contam uma vez por pessoa em cada PR; autores e grupos não contam.
 

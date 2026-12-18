@@ -1,6 +1,10 @@
-@model (DeliveryActivity Delivery, IReadOnlyList<Repository> Repositories)
+@model IndexModel
 @{
-    var delivery = Model.Delivery;
+    var delivery = Model.Delivery!;
+    var deploys = Model.DeploysPage;
+    var completed = Model.CompletedPage;
+    var deploysPager = new DeliveryPager(deploys, "Deploys", (page, size) => Model.DeliveryPageUrl(true, page, size));
+    var completedPager = new DeliveryPager(completed, "PRs completados", (page, size) => Model.DeliveryPageUrl(false, page, size));
     var repositories = Model.Repositories.ToDictionary(repo => repo.Id, repo => repo.Name, StringComparer.OrdinalIgnoreCase);
     string Repo(string? id) => id is null ? "Não identificado" : repositories.GetValueOrDefault(id) ?? "Não identificado";
     string Timestamp(DateTimeOffset date) => date.UtcDateTime.ToString("dd/MM/yyyy HH:mm");
@@ -14,7 +18,7 @@
     </article>
     <div class="delivery-tables">
         <article class="panel repository-panel">
-            <div class="section-heading"><div><h2 id="deployment-list-title">Deploys recentes em produção <partial name="_MetricHelp" model='"deployList"' /></h2><p>Até @DeliveryActivity.DetailLimit tentativas mais recentes, incluindo falhas. Horários em UTC.</p></div></div>
+            <div class="section-heading"><div><h2 class="analysis-section" id="deployment-list-title">Deploys recentes em produção <partial name="_MetricHelp" model='"deployList"' /></h2><p>Tentativas no período, incluindo falhas. Horários em UTC.</p></div></div>
             @if (delivery.Deployments.Count == 0)
             {
                 <p class="table-empty">Nenhuma tentativa concluída para os filtros selecionados.</p>
@@ -25,7 +29,7 @@
                     <table class="flag-table">
                         <thead><tr><th scope="col">Data</th><th scope="col">Repositório</th><th scope="col">Release / pipeline</th><th scope="col">Ambiente</th><th scope="col">Resultado</th></tr></thead>
                         <tbody>
-                        @foreach (var deploy in delivery.Deployments)
+                        @foreach (var deploy in delivery.Deployments.Skip(deploys.Offset).Take(deploys.Size))
                         {
                             var name = deploy.Details?.Release ?? deploy.Details?.Definition ?? "—";
                             <tr>
@@ -43,10 +47,11 @@
                         </tbody>
                     </table>
                 </div>
+                <partial name="_DeliveryPager" model="deploysPager" />
             }
         </article>
         <article class="panel repository-panel">
-            <div class="section-heading"><div><h2 id="completed-list-title">PRs completados recentes <partial name="_MetricHelp" model='"completed"' /></h2><p>Até @DeliveryActivity.DetailLimit PRs mais recentes. Horários em UTC.</p></div></div>
+            <div class="section-heading"><div><h2 class="analysis-section" id="completed-list-title">PRs completados recentes <partial name="_MetricHelp" model='"completed"' /></h2><p>PRs completados no período. Horários em UTC.</p></div></div>
             @if (delivery.Completed.Count == 0)
             {
                 <p class="table-empty">Nenhum PR completado para os filtros selecionados.</p>
@@ -57,7 +62,7 @@
                     <table class="flag-table">
                         <thead><tr><th scope="col">Data</th><th scope="col">Repositório</th><th scope="col">Pull request</th><th scope="col">Autor</th></tr></thead>
                         <tbody>
-                        @foreach (var pr in delivery.Completed)
+                        @foreach (var pr in delivery.Completed.Skip(completed.Offset).Take(completed.Size))
                         {
                             var closed = pr.Closed!.Value;
                             var title = pr.CompletedDetails?.Title ?? "Sem título";
@@ -74,6 +79,7 @@
                         </tbody>
                     </table>
                 </div>
+                <partial name="_DeliveryPager" model="completedPager" />
             }
         </article>
     </div>

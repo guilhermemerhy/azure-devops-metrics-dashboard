@@ -1,0 +1,35 @@
+@model DeliveryPager
+@{
+    var page = Model.Page;
+}
+<nav class="delivery-pager" aria-label="Paginação de @Model.Label">
+    <span>@IndexModel.Count(page.Offset + 1)–@IndexModel.Count(page.LastItem) de @IndexModel.Count(page.Total)</span>
+    <div class="delivery-page-sizes" role="group" aria-label="Itens por página">
+        <span>Itens por página:</span>
+        @foreach (var size in DeliveryPage.Sizes)
+        {
+            if (size == page.Size)
+            {
+                <strong aria-current="true">@size</strong>
+            }
+            else
+            {
+                <a href="@Model.Url(1, size)" aria-label="@size itens por página">@size</a>
+            }
+        }
+    </div>
+    @if (page.PageCount > 1)
+    {
+        <div class="delivery-page-nav">
+            @if (page.Number > 1)
+            {
+                <a href="@Model.Url(page.Number - 1, page.Size)" rel="prev">Anterior</a>
+            }
+            <span>Página @IndexModel.Count(page.Number) de @IndexModel.Count(page.PageCount)</span>
+            @if (page.Number < page.PageCount)
+            {
+                <a href="@Model.Url(page.Number + 1, page.Size)" rel="next">Próxima</a>
+            }
+        </div>
+    }
+</nav>

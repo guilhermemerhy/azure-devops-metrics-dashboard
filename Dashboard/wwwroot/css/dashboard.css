@@ -131,6 +131,11 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .delivery-tables thead { position: sticky; top: 0; }
 .delivery-tables small { display: block; color: var(--muted); }
 .delivery-tables a { color: #335eea; }
+.delivery-tables .table-scroll:has(+ .delivery-pager) { border-radius: 0; }
+.delivery-pager, .delivery-page-sizes, .delivery-page-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.delivery-pager { justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+.delivery-pager a, .delivery-page-sizes strong { padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; }
+.delivery-pager a:hover, .delivery-page-sizes strong { background: #edf3ff; color: var(--blue); }
 .page-loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(23 37 64 / .28); }
 .page-loading[hidden] { display: none; }
 .page-loading-box { display: flex; align-items: center; gap: 12px; margin: 16px; padding: 17px 20px; border-radius: 12px; background: #fff; font-weight: 650; }
