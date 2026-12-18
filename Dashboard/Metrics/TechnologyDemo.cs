@@ -26,6 +26,24 @@ internal static class TechnologyDemo
             new("data-pipelines", "data-pipelines", null, new(BranchingModel.GitFlow, "master", 1, 0, 1, 0, 5, 12, 25, 75, 67, 10),
                 [DotNet("net6.0"), DotNet("net9.0")], [DotNet("9.0.306")], [], [], false, new(PipelineType.Yaml, []))
         ];
-        return rows.Where(row => !excluded.Contains(row.Id)).ToArray();
+        var catalog = new TechnologyCatalog(options);
+        var packages = new Dictionary<string, TechnologyPackage[]>
+        {
+            ["commerce"] =
+            [
+                new("nuget", "OpenTelemetry.Extensions.Hosting", "1.12.0", "/src/Commerce.Api/Commerce.Api.csproj"),
+                new("npm", "@opentelemetry/api", "^1.9.0", "/Angular/package.json"),
+                new("nuget", "MassTransit", "8.4.1", "/Directory.Packages.props")
+            ],
+            ["catalogo"] =
+            [
+                new("nuget", "Microsoft.Azure.AppConfiguration.AspNetCore", "8.4.0", "/Catalogo.Api.csproj"),
+                new("nuget", "MassTransit.Azure.ServiceBus.Core", "8.3.6", "/Catalogo.Api.csproj")
+            ],
+            ["portal"] = [new("npm", "@azure/app-configuration", "^1.9.0", "/Angular/package.json")],
+            ["data-pipelines"] = [new("nuget", "OpenTelemetry", null, "/Data.Pipelines.csproj")]
+        };
+        return rows.Where(row => !excluded.Contains(row.Id))
+            .Select(row => row with { Technologies = catalog.Match(packages.GetValueOrDefault(row.Id) ?? []) }).ToArray();
     }
 }

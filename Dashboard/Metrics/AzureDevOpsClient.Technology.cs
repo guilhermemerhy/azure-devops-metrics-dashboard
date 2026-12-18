@@ -29,6 +29,7 @@ public sealed partial class AzureDevOpsClient
 
         var definitions = await LoadTechnologyDeliveryDefinitions(repositories.Select(repo => repo.Id)
             .ToHashSet(StringComparer.OrdinalIgnoreCase), token);
+        var catalog = new TechnologyCatalog(settings);
         var rows = new RepositoryTechnology[repositories.Length];
         await Parallel.ForEachAsync(Enumerable.Range(0, repositories.Length), Parallelism(token), async (index, ct) =>
         {
@@ -37,18 +38,19 @@ public sealed partial class AzureDevOpsClient
                 new() { ["filter"] = "heads/" }, PageKind.Token, ct), ct);
             var branching = TechnologyAnalysis.Branching(repo.DefaultBranch, refs?.Select(row => row.Name).OfType<string>(),
                 merges is null ? null : merges.GetValueOrDefault(repo.Id) ?? []);
-            rows[index] = await LoadTechnologyManifests(repo, branching, definitions, settings, DateOnly.FromDateTime(now.UtcDateTime), ct);
+            rows[index] = await LoadTechnologyManifests(repo, branching, definitions, catalog, settings, DateOnly.FromDateTime(now.UtcDateTime), ct);
         });
         return rows;
     }
 
     private async Task<RepositoryTechnology> LoadTechnologyManifests(GitRepository repo, BranchingSignals branching,
-        DeliveryDefinitions definitions, TechnologyOptions settings, DateOnly today, CancellationToken token)
+        DeliveryDefinitions definitions, TechnologyCatalog catalog, TechnologyOptions settings, DateOnly today, CancellationToken token)
     {
         var frameworks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sdks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var images = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var angular = new HashSet<TechnologyVersion>();
+        var packages = new List<TechnologyPackage>();
         var builds = definitions.Builds[repo.Id];
         var releases = definitions.Releases[repo.Id].ToArray();
         var pipelineType = (builds.Any(build => build.Process?.Type == 2) ? PipelineType.Yaml : PipelineType.None)
@@ -62,7 +64,7 @@ public sealed partial class AzureDevOpsClient
             var ordered = paths.OrderBy(path => path.Count(character => character == '/')).ThenBy(path => path, StringComparer.Ordinal).ToArray();
             var projects = ordered.Where(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).ToArray();
             var manifests = ordered.Where(path => Path.GetFileName(path) is var name
-                && (SameId(name, "global.json") || SameId(name, "Directory.Build.props")
+                && (SameId(name, "global.json") || SameId(name, "Directory.Build.props") || SameId(name, "Directory.Packages.props")
                     || name.StartsWith("Dockerfile", StringComparison.OrdinalIgnoreCase)
                     || SameId(name, "package.json") && IsAngularManifest(path))).ToArray();
             incomplete = projects.Length > settings.MaxProjectsPerRepository || manifests.Length > settings.MaxOtherManifestsPerRepository;
@@ -85,7 +87,9 @@ public sealed partial class AzureDevOpsClient
                         images.UnionWith(TechnologyAnalysis.Images(content));
                     else if (SameId(name, "package.json"))
                     {
-                        if (TechnologyAnalysis.AngularRange(content) is not { } range)
+                        using var manifest = JsonDocument.Parse(content);
+                        packages.AddRange(TechnologyAnalysis.NpmPackages(manifest.RootElement, path));
+                        if (TechnologyAnalysis.AngularRange(manifest.RootElement) is not { } range)
                             continue;
                         var lockPath = path[..^"package.json".Length] + "package-lock.json";
                         string? resolved = null;
@@ -102,7 +106,17 @@ public sealed partial class AzureDevOpsClient
                         angular.Add(TechnologyAnalysis.AngularVersion(range, resolved, settings, today));
                     }
                     else
-                        frameworks.UnionWith(TechnologyAnalysis.Frameworks(content));
+                    {
+                        var project = TechnologyAnalysis.ProjectXml(content);
+                        if (SameId(name, "Directory.Packages.props"))
+                            packages.AddRange(TechnologyAnalysis.NugetPackages(project, path, central: true));
+                        else
+                        {
+                            frameworks.UnionWith(TechnologyAnalysis.Frameworks(project));
+                            if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                                packages.AddRange(TechnologyAnalysis.NugetPackages(project, path, central: false));
+                        }
+                    }
                 }
                 catch (Exception ex) when (ex is JsonException or XmlException)
                 {
@@ -140,7 +154,10 @@ public sealed partial class AzureDevOpsClient
             images.Order().Select(value => TechnologyAnalysis.DotNetVersion(value, value[(value.IndexOf(':') + 1)..], settings, today)).ToArray(),
             angular.OrderBy(version => version.Value).ToArray(), incomplete,
             new(pipelineType, kubernetes.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-                definitions.Incomplete || releases.Any(release => release.Incomplete)));
+                definitions.Incomplete || releases.Any(release => release.Incomplete)))
+        {
+            Technologies = catalog.Match(packages)
+        };
     }
 
     private bool IsAngularManifest(string path) =>

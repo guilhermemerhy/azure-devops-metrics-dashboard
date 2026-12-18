@@ -4,7 +4,7 @@
     const names = {
         dashboard: ["Inicio", "Fim", "Agrupamento", "Repositorio", "Camada"],
         flags: ["board", "responsavel", "ordem-remocao", "ordem-sem-pai"],
-        technology: ["Repositorio", "ordemTecnologia"]
+        technology: ["Repositorio", "Tecnologia", "ordemTecnologia"]
     }[page];
     const nameMap = new Map(names.map(name => [page === "flags" ? name : name.toLowerCase(), name]));
 

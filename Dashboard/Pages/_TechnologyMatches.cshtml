@@ -1,0 +1,34 @@
+@model IReadOnlyList<TechnologyMatch>
+@{
+    string Declaration(TechnologyPackage package) =>
+        $"{package.Ecosystem}:{package.Name} · {package.Version ?? "sem versão literal"} · {package.Path}";
+}
+@if (Model.Count == 0)
+{
+    <span>—</span>
+}
+else
+{
+    <details class="technology-matches">
+        <summary aria-label="Ver tecnologias detectadas e suas declarações">
+            @foreach (var match in Model)
+            {
+                var versions = string.Join(", ", match.Packages.Select(package => package.Version).OfType<string>()
+                    .Distinct(StringComparer.OrdinalIgnoreCase));
+                <span class="meta" title="@string.Join("\n", match.Packages.Select(Declaration))">
+                    @match.Name@(versions.Length > 0 ? $" · {versions}" : "")
+                </span>
+            }
+        </summary>
+        <dl>
+            @foreach (var match in Model)
+            {
+                <dt>@match.Name</dt>
+                @foreach (var package in match.Packages)
+                {
+                    <dd><code>@Declaration(package)</code></dd>
+                }
+            }
+        </dl>
+    </details>
+}

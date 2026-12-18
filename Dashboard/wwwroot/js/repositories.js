@@ -2,23 +2,28 @@ let repositoryDocumentEvents;
 function repositoriesRender() {
     repositoryDocumentEvents?.abort();
     repositoryDocumentEvents = new AbortController();
-    const picker = document.getElementById("repo-picker");
-    const search = document.getElementById("repo-search");
-    const summary = document.getElementById("repo-summary");
+    for (const prefix of ["repo", "tech"]) renderPicker(prefix, repositoryDocumentEvents.signal);
+}
+function renderPicker(prefix, signal) {
+    const element = suffix => document.getElementById(`${prefix}-${suffix}`);
+    const picker = element("picker");
+    if (!picker) return;
+    const search = element("search");
+    const summary = element("summary");
     const options = [...picker.querySelectorAll(".repo-option")];
-    const empty = document.getElementById("repo-empty");
-    const selectResults = document.getElementById("repo-select-results");
-    const all = document.getElementById("repo-all");
-    const frontend = document.querySelector('input[name="Camada"][value="Frontend"]');
-    const backend = document.querySelector('input[name="Camada"][value="Backend"]');
+    const empty = element("empty");
+    const selectResults = element("select-results");
+    const all = element("all");
+    const frontend = prefix === "repo" && document.querySelector('input[name="Camada"][value="Frontend"]');
+    const backend = prefix === "repo" && document.querySelector('input[name="Camada"][value="Backend"]');
     const normalize = text => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
 
     function updateSummary() {
         const chosen = options.filter(option => option.querySelector("input").checked);
         all.setAttribute("aria-pressed", options.length > 0 && chosen.length === options.length);
-        summary.textContent = chosen.length === 0 ? "Todos os repositórios"
+        summary.textContent = chosen.length === 0 ? (picker.dataset.emptyLabel ?? "Todos os repositórios")
             : chosen.length === 1 ? chosen[0].querySelector("span").textContent
-                : `${chosen.length} repositórios selecionados`;
+                : `${chosen.length} ${picker.dataset.selectedLabel ?? "repositórios selecionados"}`;
         if (options.length && frontend && backend) {
             const available = (chosen.length ? chosen : options)
                 .some(option => option.querySelector("input").dataset.frontend === "true");
@@ -63,7 +68,7 @@ function repositoriesRender() {
     });
     document.addEventListener("click", event => {
         if (!picker.contains(event.target)) picker.open = false;
-    }, { signal: repositoryDocumentEvents.signal });
+    }, { signal });
     all.addEventListener("click", () => {
         const checked = all.getAttribute("aria-pressed") !== "true";
         for (const option of options) option.querySelector("input").checked = checked;

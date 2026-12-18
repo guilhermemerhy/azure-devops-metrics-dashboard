@@ -37,7 +37,7 @@
                 const oldFilters = oldMain.querySelector(".filter-form");
                 const nextFilters = next.querySelector(".filter-form");
                 if (oldFilters?.dataset.editing === "true" && nextFilters) {
-                    const activeInputs = oldFilters.querySelectorAll('input:not([name="Repositorio"]), select');
+                    const activeInputs = oldFilters.querySelectorAll('input:not([name="Repositorio"], [name="Tecnologia"]), select');
                     for (const input of activeInputs) {
                         const replacement = [...nextFilters.elements].find(el => el.name === input.name
                             && (input.type !== "radio" || el.value === input.value));
@@ -46,11 +46,12 @@
                             else replacement.value = input.value;
                         }
                     }
-                    const oldRepos = oldFilters.querySelectorAll('input[name="Repositorio"]');
-                    if (oldRepos.length) {
-                        const chosen = new Set([...oldRepos].filter(input => input.type === "hidden" || input.checked)
+                    for (const name of ["Repositorio", "Tecnologia"]) {
+                        const oldOptions = oldFilters.querySelectorAll(`input[name="${name}"]`);
+                        if (!oldOptions.length) continue;
+                        const chosen = new Set([...oldOptions].filter(input => input.type === "hidden" || input.checked)
                             .map(input => input.value));
-                        for (const input of nextFilters.querySelectorAll('input[type="checkbox"][name="Repositorio"]'))
+                        for (const input of nextFilters.querySelectorAll(`input[type="checkbox"][name="${name}"]`))
                             input.checked = chosen.has(input.value);
                     }
                     nextFilters.dataset.editing = "true";

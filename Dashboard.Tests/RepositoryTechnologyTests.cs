@@ -3,6 +3,7 @@ using System.Text;
 using Dashboard.Metrics;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -100,6 +101,44 @@ public sealed class RepositoryTechnologyTests
     }
 
     [Fact]
+    public void MergesIndexedAndCompactCatalogAndMatchesPackageEcosystemAndPrefix()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Technology:Catalog:0:Name"] = "Mensageria",
+            ["Technology:Catalog:0:Packages:0"] = "RabbitMQ.Client",
+            ["STACK_TECHNOLOGIES"] = "mensageria=npm:@queue/*,rabbitmq.client; Incompleto; Inválido=nuget:a*b"
+        }).Build();
+        var options = config.GetSection("Technology").Get<TechnologyOptions>()!;
+        options.CompactCatalog = config["STACK_TECHNOLOGIES"];
+        var catalog = new TechnologyCatalog(options);
+        Assert.Equal(4, catalog.Names.Count());
+        var match = Assert.Single(catalog.Match([
+            new("nuget", "RABBITMQ.CLIENT", "7.0.0", "/api.csproj"),
+            new("nuget", "RabbitMQ.Client.Extras", null, "/api.csproj"),
+            new("nuget", "@queue/client", null, "/api.csproj"),
+            new("npm", "@Queue/client", "^2", "/package.json"),
+            new("npm", "OpenTelemetry", "^1", "/package.json")
+        ]));
+        Assert.Equal("Mensageria", match.Name);
+        Assert.Equal(["@Queue/client", "RABBITMQ.CLIENT"], match.Packages.Select(package => package.Name));
+    }
+
+    [Fact]
+    public void ReadsDeclaredPackageVersionsWithoutEvaluatingMsbuild()
+    {
+        var project = TechnologyAnalysis.ProjectXml("""
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><ItemGroup>
+              <PackageReference Include="MassTransit" Version="$(Version)" />
+              <PackageReference Include="OpenTelemetry"><Version>1.12.0</Version></PackageReference>
+              <PackageReference Include="OpenTelemetry.Api" Version="1.10.0" VersionOverride="1.11.0" />
+            </ItemGroup></Project>
+            """);
+        Assert.Equal([null, "1.12.0", "1.11.0"],
+            TechnologyAnalysis.NugetPackages(project, "/sample.csproj", central: false).Select(package => package.Version));
+    }
+
+    [Fact]
     public void LooksForExplicitConfigurationAndPipelineTasksNotDockerfiles()
     {
         Assert.True(TechnologyAnalysis.IsKubernetesConfig("/chart/Chart.yaml"));
@@ -150,6 +189,10 @@ public sealed class RepositoryTechnologyTests
             "/k8s/workload.yaml", "Release Produção: HelmDeploy"
         ], row.Delivery.KubernetesSignals);
         Assert.Equal(1, handler.ReleaseDetails);
+        Assert.Equal(3, row.Technologies.Count);
+        Assert.Equal(2, row.Technologies.Single(match => match.Name == "OpenTelemetry").Packages.Count);
+        Assert.Equal("8.4.1", Assert.Single(row.Technologies.Single(match => match.Name == "MassTransit").Packages).Version);
+        Assert.Equal("/Directory.Packages.props", Assert.Single(row.Technologies.Single(match => match.Name == "MassTransit").Packages).Path);
     }
 
     private sealed class TechnologyFixture(bool yamlDefinition) : HttpMessageHandler
@@ -188,8 +231,13 @@ public sealed class RepositoryTechnologyTests
                 "git/repositories/api/items" when !parameters.ContainsKey("path") => ListItems(parameters["versionDescriptor.version"].ToString()),
                 "git/repositories/api/items" => parameters["path"].ToString() switch
                 {
-                    "/api.csproj" => "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
-                    "/Angular/package.json" => """{"dependencies":{"@angular/core":"^21.0.0"}}""",
+                    "/api.csproj" => """
+                        <Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                          <ItemGroup><PackageReference Include="OpenTelemetry" Version="1.12.0" />
+                            <PackageReference Include="Microsoft.Extensions.Configuration.AzureAppConfiguration" /></ItemGroup></Project>
+                        """,
+                    "/Directory.Packages.props" => """<Project><ItemGroup><PackageVersion Include="MassTransit" Version="8.4.1" /></ItemGroup></Project>""",
+                    "/Angular/package.json" => """{"dependencies":{"@angular/core":"^21.0.0"},"devDependencies":{"@opentelemetry/api":"^1.9.0"}}""",
                     "/Angular/package-lock.json" => """{"packages":{"node_modules/@angular/core":{"version":"21.2.4"}}}""",
                     "/azure-pipelines-api.yml" or "/ci/custom.yml" => "steps:\n- task: Kubernetes@1",
                     "/k8s/workload.yaml" => "apiVersion: apps/v1\nkind: Deployment",
@@ -209,7 +257,7 @@ public sealed class RepositoryTechnologyTests
             return $$"""
                 {"value":[{"path":"/api.csproj"},{"path":"/sub/other.csproj"},{"path":"/Angular","isFolder":true},
                 {"path":"/Angular/package.json"},{"path":"/Angular/package-lock.json"},{"path":"/another/package.json"},
-                {"path":"{{pipelinePath}}"},{"path":"/k8s/workload.yaml"},{"path":"/compose.yml"}]}
+                {"path":"{{pipelinePath}}"},{"path":"/k8s/workload.yaml"},{"path":"/compose.yml"},{"path":"/Directory.Packages.props"}]}
                 """;
         }
 

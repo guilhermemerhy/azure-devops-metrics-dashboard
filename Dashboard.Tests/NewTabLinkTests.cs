@@ -49,14 +49,35 @@ public sealed class NewTabLinkTests
         CheckLinks(await ReadFragment("/feature-flags?handler=Data"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
         CheckLinks(await ReadFragment("/feature-flags?handler=Debt"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
         var technology = await ReadFragment("/tecnologia?handler=Data&Repositorio=commerce&Repositorio=removed");
-        Assert.Contains("net10.0", technology);
+        Assert.Contains("aria-label=\"net10.0\"", technology);
         Assert.Contains("21.2.4", technology);
-        Assert.DoesNotContain("net8.0", technology);
+        Assert.DoesNotContain("aria-label=\"net8.0\"", technology);
         Assert.Contains("Cloud (Kubernetes)", technology);
         Assert.Contains("/k8s/deployment.yaml", technology);
+        Assert.Contains("value=\"1\" aria-label=\"YAML\"", technology);
+        Assert.Contains("value=\"1\" aria-label=\"Cloud (Kubernetes)\"", technology);
+        Assert.Contains("value=\"0\" aria-label=\"On-premise\"", technology);
         Assert.Contains("data-sort=\"pipeline\"", technology);
         Assert.Contains("data-sort=\"hospedagem\"", technology);
-        Assert.Contains("net8.0", await ReadFragment("/tecnologia?handler=Data&Repositorio=removed"));
+        Assert.Contains("data-sort=\"tecnologias\"", technology);
+        Assert.Contains("nuget:OpenTelemetry.Extensions.Hosting", technology);
+        Assert.DoesNotContain("aria-label=\"Indefinido\"", technology);
+        var filteredTechnology = await ReadFragment("/tecnologia?handler=Data&Tecnologia=MassTransit&Tecnologia=Tecnologia-removida");
+        Assert.Contains("net10.0", filteredTechnology);
+        Assert.Contains("aria-label=\"net8.0\"", filteredTechnology);
+        Assert.DoesNotContain("netstandard2.0", filteredTechnology);
+        var emptyTechnology = await ReadFragment("/tecnologia?handler=Data&Repositorio=commerce&Tecnologia=Azure%20App%20Configuration");
+        Assert.DoesNotContain("data-sort=\"tecnologias\"", emptyTechnology);
+        Assert.Contains("Nenhum repositório monitorado corresponde ao filtro.", WebUtility.HtmlDecode(emptyTechnology));
+        var fullTechnology = await ReadFragment("/tecnologia?handler=Data&Repositorio=removed");
+        Assert.Contains("aria-label=\"net8.0\"", fullTechnology);
+        Assert.DoesNotContain("technology-cards", fullTechnology);
+        Assert.Equal(["Modelos de branch", "Tipos de pipeline", "Hospedagem", "Versões .NET", "Versões do Angular"],
+            Regex.Matches(fullTechnology, """<div class="chart-heading"><h2>([^<]+)</h2>""")
+                .Select(match => WebUtility.HtmlDecode(match.Groups[1].Value)));
+        Assert.Equal(["GitFlow", "Trunk-based", "Indefinido"],
+            Regex.Matches(fullTechnology, """<meter[^>]+aria-label="(GitFlow|Trunk-based|Indefinido)"[^>]*>""")
+                .Select(match => match.Groups[1].Value));
         var staleFilters = await ReadFragment("/?handler=Data&Repositorio=removed");
         Assert.Contains("Repositórios selecionados que não estão mais disponíveis foram ignorados.", WebUtility.HtmlDecode(staleFilters));
         Assert.Contains("href=\"#aprovacoes-prd\"", staleFilters);

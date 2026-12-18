@@ -186,16 +186,33 @@ Deixe `FeatureFlags:Teams` vazio para listar todos os times (e incluir os itens 
 
 ## Aba Stack tecnológico
 
-A aba **Stack tecnológico** (`/tecnologia`) inventaria os repositórios monitorados (exclui inativos e os de `AzureDevOps:ExcludedRepositories`). O filtro de repositórios atualiza cartões, gráficos e tabela. O primeiro acesso inicia a coleta em segundo plano; o snapshot em memória é renovado sob demanda a cada seis horas por padrão, sem bloquear a navegação. A coleta usa **Code (Read)**, **Build (Read)** e **Release (Read)** e os mesmos limites de concorrência das demais chamadas ao Azure DevOps.
+A aba **Stack tecnológico** (`/tecnologia`) inventaria os repositórios monitorados (exclui inativos e os de `AzureDevOps:ExcludedRepositories`). Os filtros atualizam a tabela e os gráficos de modelos de branch, tipos de pipeline, hospedagem, versões .NET e versões do Angular. O primeiro acesso inicia a coleta em segundo plano; o snapshot em memória é renovado sob demanda a cada seis horas por padrão, sem bloquear a navegação. A coleta usa **Code (Read)**, **Build (Read)** e **Release (Read)** e os mesmos limites de concorrência das demais chamadas ao Azure DevOps.
 
 - **Modelo de branches:** classifica como **GitFlow** se houver pelo menos uma branch `develop`, `development`, `staging`, `release` ou `release/*`, sem distinguir maiúsculas de minúsculas. Sem essas branches, classifica como **Trunk-based**; a presença de `main` ou `master` não altera a regra. **Indefinido** significa que a lista de branches não pôde ser consultada. Destinos dos PRs completados nos últimos 90 dias e a mediana entre criação e fechamento desses PRs são apenas informativos.
-- **.NET:** lê TFMs literais de `*.csproj` e `Directory.Build.props`, a versão de SDK de `global.json` e tags literais de imagens base oficiais em `Dockerfile*`, na branch padrão. Não executa MSBuild, não resolve propriedades e não verifica SDK/runtime instalado em servidores ou agentes.
+- **.NET:** lê TFMs (*Target Framework Monikers*, como `net8.0` para .NET 8) de `*.csproj` e `Directory.Build.props`, a versão de SDK de `global.json` e tags literais de imagens base oficiais em `Dockerfile*`, na branch padrão. Um TFM identifica o alvo de compilação, não o SDK ou runtime instalado. A coleta não executa MSBuild nem resolve propriedades.
 - **Angular:** lê `@angular/core` em `package.json` da raiz e de pastas Frontend configuradas; se o `package-lock.json` correspondente estiver disponível, mostra a versão resolvida e a faixa declarada. Não interpreta outros gerenciadores de pacotes; faixas ambíguas sem lock ficam com suporte indeterminado.
 - **Pipeline:** mostra **YAML** para definições YAML ou arquivos `azure-pipelines*.yml/yaml`, **Clássico** para definições visuais de build ou releases clássicos vinculados por um artefato de build do projeto, **YAML + Clássico** se encontrar os dois, e **Sem pipeline** se não detectar nenhum. A leitura de detalhes se limita aos releases vinculados a repositórios monitorados e compartilha o cache do inventário.
 - **Hospedagem:** pela regra adotada no dashboard, sinais de Kubernetes resultam em **Cloud (Kubernetes)**; sem sinais, em **On-premise**. São sinais: manifestos YAML de Deployment, StatefulSet ou Service na raiz ou em pastas como `k8s`, `manifests`, `deploy`, `helm` e `charts`; arquivos `Chart.yaml`, `kustomization.yaml` e `skaffold.yaml`; ou as tarefas explícitas KubernetesManifest, HelmDeploy e Kubernetes em pipelines YAML lidos ou releases clássicos vinculados. Um Dockerfile não indica cloud. A análise não executa templates nem consulta clusters: não comprova deploy ativo, provedor ou localização e pode não detectar configuração mantida em outro repositório.
 - **Suporte:** compara as versões com `Technology:DotNetEndOfSupport` e `Technology:AngularEndOfSupport` (chaves como `8.0` e `21`, valores `AAAA-MM-DD`), com padrões de [Microsoft](https://dotnet.microsoft.com/platform/support/policy/dotnet-core) e [Angular](https://angular.dev/reference/releases). Datas do Angular publicadas apenas por mês usam o último dia do mês; majors Angular 2–19 sem data própria estão fora de suporte após novembro de 2026. .NET Framework é marcado separadamente; .NET Standard é uma especificação, não um runtime. Uma versão fora de suporte gera alerta mesmo se houver outra em suporte no mesmo repositório.
+- **Tecnologias:** reconhece OpenTelemetry, MassTransit e Azure App Configuration por pacotes declarados em `.csproj`, `Directory.Packages.props` e `package.json` da raiz ou das pastas Frontend configuradas. Mostra as versões ou faixas declaradas e os arquivos de origem. Não avalia propriedades ou condições do MSBuild, dependências transitivas nem uso em execução. Selecionar tecnologias mostra repositórios com **pelo menos uma** delas; sem seleção, também aparecem repositórios sem correspondências.
 
 Use `Technology__RefreshHours` para ajustar o intervalo da coleta e `Technology__LookbackDays` para ajustar a janela das estatísticas de PRs. `Technology__MaxProjectsPerRepository`, `Technology__MaxOtherManifestsPerRepository` e `Technology__MaxManifestBytes` limitam as leituras (30 projetos, 20 outros manifestos mais os locks associados, até 20 candidatos de deploy/pipeline em um lote separado e 2 MiB por arquivo por padrão). Arquivos ignorados por limite ou falha são sinalizados como leitura parcial.
+
+Para ampliar o catálogo, configure `Technology:Catalog` em `appsettings.json` com objetos `{"Name":"Mensageria","Packages":["RabbitMQ.Client","npm:amqplib"]}`, ou use variáveis de ambiente. Os formatos abaixo são combinados com os padrões; nomes repetidos são agrupados, sem distinguir maiúsculas de minúsculas. Um padrão sem prefixo é NuGet; use `npm:` para npm. Um `*` final indica correspondência por prefixo; sem `*`, o nome do pacote deve ser exato. Reinicie a aplicação após mudar as variáveis.
+
+Exemplo de configuração em Kubernetes:
+
+```yaml
+env:
+  - name: Technology__Catalog__0__Name
+    value: "Mensageria"
+  - name: Technology__Catalog__0__Packages__0
+    value: "RabbitMQ.Client"
+  - name: Technology__Catalog__0__Packages__1
+    value: "npm:amqplib"
+  - name: STACK_TECHNOLOGIES
+    value: "OpenTelemetry=OpenTelemetry*,npm:@opentelemetry/*;MassTransit=MassTransit*;Azure App Configuration=Microsoft.Extensions.Configuration.AzureAppConfiguration,Microsoft.Azure.AppConfiguration.AspNetCore,npm:@azure/app-configuration"
+```
 
 ## Compilar e testar
 

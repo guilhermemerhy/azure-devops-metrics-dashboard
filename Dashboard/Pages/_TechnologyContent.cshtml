@@ -3,8 +3,10 @@
     var rows = Model.Selected.ToArray();
     var repositories = Model.Repositories ?? [];
     var selected = repositories.Where(repo => Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
-    var models = Enum.GetValues<BranchingModel>().Select(model => (Label: TechnologyModel.BranchLabel(model),
-        Count: rows.Count(row => row.Branching.Model == model))).ToArray();
+    BranchingModel[] branchOrder = [BranchingModel.GitFlow, BranchingModel.TrunkBased, BranchingModel.Undefined];
+    var models = branchOrder.Select(model => (Model: model, Count: rows.Count(row => row.Branching.Model == model)))
+        .Where(entry => entry.Model != BranchingModel.Undefined || entry.Count > 0)
+        .Select(entry => (Label: TechnologyModel.BranchLabel(entry.Model), entry.Count)).ToArray();
     var pipelines = Enum.GetValues<PipelineType>().Select(type => (Label: TechnologyModel.PipelineLabel(type),
         Count: rows.Count(row => row.Delivery.Pipelines == type))).ToArray();
     var cloud = rows.Count(row => row.Delivery.Kubernetes);
@@ -16,7 +18,6 @@
         .OrderByDescending(entry => entry.Count).ThenBy(entry => entry.Label).ToArray();
     var dotnet = Distribution(row => row.Frameworks);
     var angular = Distribution(row => row.Angular);
-    var ended = rows.Count(row => row.Versions.Any(version => version.Support == TechnologySupport.Ended));
     string Percent(double? value) => value is { } number ? $"{number:N0}%" : "—";
     string Count(int? value) => value is { } number ? IndexModel.Count(number) : "—";
     string SortValues(IEnumerable<TechnologyVersion> versions) => string.Join(", ", versions.Select(version => version.Value));
@@ -58,6 +59,28 @@
                     </div>
                 </details>
             </div>
+            <div class="repository-filter">
+                <span id="tech-catalog-label">Tecnologias</span>
+                <details id="tech-picker" data-empty-label="Todas as tecnologias" data-selected-label="tecnologias selecionadas">
+                    <summary aria-describedby="tech-catalog-label"><span id="tech-summary">@(Model.Tecnologia.Length switch
+                        { 0 => "Todas as tecnologias", 1 => Model.Tecnologia[0], _ => $"{Model.Tecnologia.Length} tecnologias selecionadas" })</span></summary>
+                    <div class="repo-menu">
+                        <input type="search" id="tech-search" aria-label="Buscar tecnologia" placeholder="Digite para buscar…" autocomplete="off" />
+                        <button id="tech-select-results" type="button" hidden></button>
+                        <div id="tech-options" role="group" aria-labelledby="tech-catalog-label">
+                            @foreach (var name in Model.Catalog)
+                            {
+                                <label class="repo-option">
+                                    <input type="checkbox" name="Tecnologia" value="@name" checked="@Model.Tecnologia.Contains(name)" />
+                                    <span>@name</span>
+                                </label>
+                            }
+                        </div>
+                        <p id="tech-empty" role="status" hidden>Nenhuma tecnologia encontrada.</p>
+                        <div class="repo-menu-footer"><span>Sem seleção = sem filtro</span><button id="tech-all" type="button" aria-pressed="false">Todos</button></div>
+                    </div>
+                </details>
+            </div>
             <button type="submit" disabled="@(Model.Repositories is null)">Aplicar filtros <span aria-hidden="true">→</span></button>
         </form>
     </section>
@@ -71,29 +94,14 @@
     }
     else
     {
-        <section class="flow-section" aria-labelledby="tech-overview-title">
-            <div class="section-heading">
-                <div><h2 id="tech-overview-title">Resumo do inventário</h2>
-                <p>@IndexModel.Count(rows.Length) repositórios no recorte · PRs completados nos últimos @Model.LookbackDays dias</p></div>
-            </div>
-            <div class="technology-cards">
-                @foreach (var category in models)
-                {
-                    <article class="panel card"><h3>@category.Label</h3><strong>@category.Count</strong><p>Repositórios</p></article>
-                }
-                <article class="panel card"><h3>Alvos .NET <partial name="_MetricHelp" model='"technologyDotNet"' /></h3><strong>@dotnet.Length</strong><p>TFMs distintos</p></article>
-                <article class="panel card"><h3>Angular <partial name="_MetricHelp" model='"technologyAngular"' /></h3><strong>@angular.Length</strong><p>Versões ou faixas distintas</p></article>
-                <article class="panel card @(ended > 0 ? "approval-warning" : null)"><h3>Fora de suporte <partial name="_MetricHelp" model='"technologySupport"' /></h3><strong>@ended</strong><p>Repositórios com alerta</p></article>
-                <article class="panel card"><h3>Com pipeline <partial name="_MetricHelp" model='"technologyPipelines"' /></h3><strong>@(rows.Length - pipelines[0].Count)</strong><p>Repositórios com pipeline detectado</p></article>
-                <article class="panel card"><h3>Cloud (Kubernetes) <partial name="_MetricHelp" model='"technologyHosting"' /></h3><strong>@cloud</strong><p>Repositórios com sinais de Kubernetes</p></article>
-            </div>
-        </section>
         <div class="technology-charts">
-            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Modelos de branches", models, rows.Length)' />
-            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Alvos .NET (TFMs)", dotnet, rows.Length)' />
-            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Versões Angular", angular, rows.Length)' />
+            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Modelos de branch", models, rows.Length)' />
             <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Tipos de pipeline", pipelines, rows.Length)' />
             <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Hospedagem", hosting, rows.Length)' />
+        </div>
+        <div class="technology-charts">
+            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Versões .NET", dotnet, rows.Length)' />
+            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Versões do Angular", angular, rows.Length)' />
         </div>
         <section class="flow-section" aria-labelledby="tech-table-title">
             <div class="section-heading">
@@ -109,9 +117,10 @@
                             <th scope="col"><button type="button" data-sort="sinais" data-sort-type="number">Sinais</button></th>
                             <th scope="col"><button type="button" data-sort="pipeline">Pipeline</button> <partial name="_MetricHelp" model='"technologyPipelines"' /></th>
                             <th scope="col"><button type="button" data-sort="hospedagem">Hospedagem</button> <partial name="_MetricHelp" model='"technologyHosting"' /></th>
-                            <th scope="col"><button type="button" data-sort="tfms">.NET TFMs</button></th>
+                            <th scope="col"><button type="button" data-sort="tfms">Versões .NET</button> <partial name="_MetricHelp" model='"technologyDotNet"' /></th>
                             <th scope="col"><button type="button" data-sort="sdk">SDK / imagens .NET</button></th>
-                            <th scope="col"><button type="button" data-sort="angular">Angular</button></th>
+                            <th scope="col"><button type="button" data-sort="angular">Angular</button> <partial name="_MetricHelp" model='"technologyAngular"' /></th>
+                            <th scope="col"><button type="button" data-sort="tecnologias">Tecnologias</button> <partial name="_MetricHelp" model='"technologyCatalog"' /></th>
                             <th scope="col"><button type="button" data-sort="suporte">Suporte</button></th>
                         </tr></thead>
                         <tbody>
@@ -129,6 +138,7 @@
                                     <details>
                                         <summary>@Count(signals.Completed) PRs</summary>
                                         <dl>
+                                            <dt>Período dos PRs</dt><dd>Últimos @Model.LookbackDays dias</dd>
                                             <dt>Branch padrão</dt><dd>@(signals.DefaultBranch ?? "—")</dd>
                                             <dt>Destino principal</dt><dd>@Percent(signals.TrunkPercent)</dd>
                                             <dt>Destino develop / staging / release</dt><dd>@Percent(signals.IntegrationPercent)</dd>
@@ -158,6 +168,9 @@
                                 @{ var tools = row.Sdks.Concat(row.Images).ToArray(); }
                                 <td data-sort-value="@SortValues(tools)"><partial name="_TechnologyVersions" model="tools" /></td>
                                 <td data-sort-value="@SortValues(row.Angular)"><partial name="_TechnologyVersions" model="row.Angular" /></td>
+                                <td data-sort-value="@string.Join(", ", row.Technologies.Select(match => match.Name))">
+                                    <partial name="_TechnologyMatches" model="row.Technologies" />
+                                </td>
                                 <td data-sort-value="@string.Join(", ", statuses.Select(TechnologyModel.SupportLabel))">
                                     @foreach (var status in statuses)
                                     {

@@ -13,6 +13,8 @@ public sealed class TechnologyOptions
     public int MaxProjectsPerRepository { get; set; } = 30;
     public int MaxOtherManifestsPerRepository { get; set; } = 20;
     public int MaxManifestBytes { get; set; } = 2 * 1024 * 1024;
+    public TechnologyCatalogEntry[] Catalog { get; set; } = [];
+    internal string? CompactCatalog { get; set; }
     public Dictionary<string, DateOnly> DotNetEndOfSupport { get; set; } = new()
     {
         ["2.1"] = new(2021, 8, 21), ["3.0"] = new(2020, 3, 3), ["3.1"] = new(2022, 12, 13),
@@ -43,6 +45,7 @@ public sealed record RepositoryTechnology(string Id, string Name, string? Url, B
     IReadOnlyList<TechnologyVersion> Angular, bool ManifestIncomplete, TechnologyDelivery Delivery)
 {
     public IEnumerable<TechnologyVersion> Versions => Frameworks.Concat(Sdks).Concat(Images).Concat(Angular);
+    public IReadOnlyList<TechnologyMatch> Technologies { get; init; } = [];
 }
 
 internal static partial class TechnologyAnalysis
@@ -82,16 +85,21 @@ internal static partial class TechnologyAnalysis
             names?.Count(name => Prefix(name, "feature/")), total, trunkPercent, integrationPercent, median, lifetimes.Length);
     }
 
-    internal static string[] Frameworks(string content)
+    internal static string[] Frameworks(string content) => Frameworks(ProjectXml(content));
+
+    internal static XDocument ProjectXml(string content)
     {
         using var text = new StringReader(content);
         using var reader = XmlReader.Create(text, new() { DtdProcessing = DtdProcessing.Prohibit });
-        return XDocument.Load(reader).Descendants()
+        return XDocument.Load(reader);
+    }
+
+    internal static string[] Frameworks(XDocument project) =>
+        project.Descendants()
             .Where(element => element.Name.LocalName is "TargetFramework" or "TargetFrameworks" or "TargetFrameworkVersion")
             .SelectMany(element => element.Value.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(tfm => element.Name.LocalName == "TargetFrameworkVersion" && tfm.StartsWith('v') ? $".NET Framework {tfm[1..]}" : tfm))
             .Where(tfm => !tfm.Contains("$(", StringComparison.Ordinal)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-    }
 
     internal static string? Sdk(string content)
     {
@@ -105,9 +113,12 @@ internal static partial class TechnologyAnalysis
     internal static string? AngularRange(string content)
     {
         using var json = JsonDocument.Parse(content);
-        return Property(Property(json.RootElement, "dependencies"), "@angular/core").GetStringOrNull()
-            ?? Property(Property(json.RootElement, "devDependencies"), "@angular/core").GetStringOrNull();
+        return AngularRange(json.RootElement);
     }
+
+    internal static string? AngularRange(JsonElement manifest) =>
+        Property(Property(manifest, "dependencies"), "@angular/core").GetStringOrNull()
+        ?? Property(Property(manifest, "devDependencies"), "@angular/core").GetStringOrNull();
 
     internal static string? AngularResolved(string content)
     {
