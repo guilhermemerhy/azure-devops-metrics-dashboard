@@ -53,7 +53,7 @@ public sealed class NewTabLinkTests
         Assert.Contains("21.2.4", technology);
         Assert.DoesNotContain("aria-label=\"net8.0\"", technology);
         Assert.Contains("Cloud (Kubernetes)", technology);
-        Assert.Contains("/k8s/deployment.yaml", technology);
+        Assert.Contains("/Dockerfile + pasta /k8s", WebUtility.HtmlDecode(technology));
         Assert.Contains("value=\"1\" aria-label=\"YAML\"", technology);
         Assert.Contains("value=\"1\" aria-label=\"Cloud (Kubernetes)\"", technology);
         Assert.Contains("value=\"0\" aria-label=\"On-premise\"", technology);

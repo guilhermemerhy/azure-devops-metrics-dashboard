@@ -144,7 +144,7 @@
                                             <dt>Destino develop / staging / release</dt><dd>@Percent(signals.IntegrationPercent)</dd>
                                             <dt>Mediana até merge</dt><dd>@IndexModel.Duration(signals.MedianHours, "h") (@signals.LifetimeSamples PRs)</dd>
                                             <dt>Refs develop / staging / release / hotfix / feature</dt><dd>@Count(signals.DevelopBranches) / @Count(signals.StagingBranches) / @Count(signals.ReleaseBranches) / @Count(signals.HotfixBranches) / @Count(signals.FeatureBranches)</dd>
-                                            <dt>Kubernetes</dt>
+                                            <dt>Hospedagem (Kubernetes)</dt>
                                             @if (row.Delivery.Kubernetes)
                                             {
                                                 @foreach (var signal in row.Delivery.KubernetesSignals)
@@ -154,7 +154,11 @@
                                             }
                                             else
                                             {
-                                                <dd>Nenhum sinal detectado</dd>
+                                                <dd>Nenhum sinal confirmado pela regra de hospedagem</dd>
+                                            }
+                                            @foreach (var note in row.Delivery.KubernetesReadNotes)
+                                            {
+                                                <dd>@note</dd>
                                             }
                                         </dl>
                                     </details>

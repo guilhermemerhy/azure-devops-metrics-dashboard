@@ -34,6 +34,7 @@ public enum PipelineType { None = 0, Yaml = 1, Classic = 2, Mixed = Yaml | Class
 public sealed record TechnologyDelivery(PipelineType Pipelines, IReadOnlyList<string> KubernetesSignals, bool DefinitionsIncomplete = false)
 {
     public bool Kubernetes => KubernetesSignals.Count > 0;
+    public IReadOnlyList<string> KubernetesReadNotes { get; init; } = [];
 }
 
 public sealed record TechnologyVersion(string Value, TechnologySupport Support);

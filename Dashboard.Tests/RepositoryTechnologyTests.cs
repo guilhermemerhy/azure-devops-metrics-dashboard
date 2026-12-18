@@ -88,18 +88,6 @@ public sealed class RepositoryTechnologyTests
         Assert.Equal(TechnologySupport.Ended, TechnologyAnalysis.AngularVersion("^20.0.0", null, new(), Today).Support);
     }
 
-    [Theory]
-    [InlineData("apiVersion: apps/v1\nkind: Deployment", true)]
-    [InlineData("kind: 'StatefulSet'\napiVersion: \"apps/v1\" # versão", true)]
-    [InlineData("apiVersion: v1\nkind: Service", true)]
-    [InlineData("apiVersion: apps/v1\n---\nkind: Deployment", false)]
-    [InlineData("apiVersion: apps/v1\n# kind: Deployment\nkind: ConfigMap", false)]
-    [InlineData("sample: |\n  apiVersion: apps/v1\n  kind: Deployment", false)]
-    public void DetectsOnlyKubernetesWorkloadsInTheSameDocument(string yaml, bool expected)
-    {
-        Assert.Equal(expected, TechnologyAnalysis.IsKubernetesManifest(yaml));
-    }
-
     [Fact]
     public void MergesIndexedAndCompactCatalogAndMatchesPackageEcosystemAndPrefix()
     {
@@ -139,24 +127,9 @@ public sealed class RepositoryTechnologyTests
     }
 
     [Fact]
-    public void LooksForExplicitConfigurationAndPipelineTasksNotDockerfiles()
+    public void RecognizesPipelineYamlByFilename()
     {
-        Assert.True(TechnologyAnalysis.IsKubernetesConfig("/chart/Chart.yaml"));
-        Assert.True(TechnologyAnalysis.IsKubernetesConfig("/infra/kustomization.yml"));
-        Assert.True(TechnologyAnalysis.IsKubernetesConfig("/skaffold.yaml"));
-        Assert.False(TechnologyAnalysis.IsKubernetesConfig("/Dockerfile"));
-        Assert.False(TechnologyAnalysis.IsKubernetesManifestCandidate("/deploy/Dockerfile"));
-        Assert.True(TechnologyAnalysis.IsKubernetesManifestCandidate("/service/k8s/deployment.yml"));
-        Assert.False(TechnologyAnalysis.IsKubernetesManifestCandidate("/test/fixture.yml"));
         Assert.True(TechnologyAnalysis.IsPipelineYaml("/build/azure-pipelines-ci.yaml"));
-        Assert.Equal(["KubernetesManifest", "Kubernetes"], TechnologyAnalysis.KubernetesPipelineTasks("""
-            steps:
-              # - task: HelmDeploy@0
-              - task: 'KubernetesManifest@1'
-              - task: Kubernetes@1 # deploy
-              - task: AzureCLI@2
-              - script: kubectl apply -f app.yaml
-            """));
     }
 
     [Theory]
@@ -184,10 +157,7 @@ public sealed class RepositoryTechnologyTests
         Assert.Equal(PipelineType.Mixed, row.Delivery.Pipelines);
         Assert.True(row.Delivery.Kubernetes);
         Assert.False(row.Delivery.DefinitionsIncomplete);
-        Assert.Equal([
-            yamlDefinition ? "/ci/custom.yml: Kubernetes" : "/azure-pipelines-api.yml: Kubernetes",
-            "/k8s/workload.yaml", "Release Produção: HelmDeploy"
-        ], row.Delivery.KubernetesSignals);
+        Assert.Equal(["Release Produção: HelmDeploy"], row.Delivery.KubernetesSignals);
         Assert.Equal(1, handler.ReleaseDetails);
         Assert.Equal(3, row.Technologies.Count);
         Assert.Equal(2, row.Technologies.Single(match => match.Name == "OpenTelemetry").Packages.Count);
@@ -195,15 +165,92 @@ public sealed class RepositoryTechnologyTests
         Assert.Equal("/Directory.Packages.props", Assert.Single(row.Technologies.Single(match => match.Name == "MassTransit").Packages).Path);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task RequiresDockerfileAndK8sDirectoryWithoutAReleaseSignal(bool dockerfile, bool directory)
+    {
+        using var fixture = new TechnologyFixture(false)
+        {
+            HasDockerfile = dockerfile,
+            HasK8sDirectory = directory,
+            ReleaseTasks = "[]"
+        };
+        var row = await CollectHosting(fixture);
+        Assert.Equal(dockerfile && directory, row.Kubernetes);
+        Assert.Equal(dockerfile && directory ? ["/src/Dockerfile.prod + pasta /infra/K8s"] : [], row.KubernetesSignals);
+    }
+
+    [Fact]
+    public async Task FindsEnabledTasksInReferencedGroupVersionsAndVisitsEachGroupOnce()
+    {
+        using var fixture = new TechnologyFixture(true) { ReleaseTasks = TechnologyFixture.GroupReferences };
+        var row = await CollectHosting(fixture);
+        Assert.True(row.Kubernetes);
+        Assert.False(row.DefinitionsIncomplete);
+        Assert.Empty(row.KubernetesReadNotes);
+        Assert.Equal(["Release Produção: KubernetesManifest (Task Group Kubernetes deploy)"], row.KubernetesSignals);
+        Assert.Equal(2, fixture.TaskGroupReads);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task ShowsUnreadableGroupWithoutCountingItAsKubernetes(HttpStatusCode status)
+    {
+        using var fixture = new TechnologyFixture(true)
+        {
+            ReleaseTasks = TechnologyFixture.GroupReferences,
+            TaskGroupError = status
+        };
+        var row = await CollectHosting(fixture);
+        Assert.False(row.Kubernetes);
+        Assert.True(row.DefinitionsIncomplete);
+        Assert.Contains("Task Groups (Read)", Assert.Single(row.KubernetesReadNotes));
+        Assert.Equal(1, fixture.TaskGroupReads);
+    }
+
+    private static async Task<TechnologyDelivery> CollectHosting(TechnologyFixture handler)
+    {
+        using var http = new HttpClient(handler, disposeHandler: false);
+        var client = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "project", ExcludedRepositories = ["excluded"]
+        }));
+        return Assert.Single(await client.LoadTechnology(new() { MaxProjectsPerRepository = 1 }, Now, default)).Delivery;
+    }
+
     private sealed class TechnologyFixture(bool yamlDefinition) : HttpMessageHandler
     {
+        private const string ParentGroup = "11111111-1111-4111-8111-111111111111";
+        private const string ChildGroup = "22222222-2222-4222-8222-222222222222";
+        public const string GroupReferences = $$"""
+            [{"taskId":"{{ParentGroup}}","name":"Platform","version":"1.*","definitionType":"metaTask","enabled":true},
+             {"taskId":"{{ParentGroup}}","name":"Platform","version":"1.*","definitionType":"metaTask","enabled":true},
+             {"taskId":"33333333-3333-4333-8333-333333333333","name":"Disabled","version":"1.*","definitionType":"metaTask","enabled":false}]
+            """;
+        public string? ReleaseTasks { get; init; }
+        public bool HasDockerfile { get; init; }
+        public bool HasK8sDirectory { get; init; }
+        public HttpStatusCode? TaskGroupError { get; init; }
         public int Listings { get; private set; }
         public int ReleaseDetails { get; private set; }
+        public int TaskGroupReads { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
             var parameters = QueryHelpers.ParseQuery(uri.Query);
+            if (uri.AbsolutePath.StartsWith("/org/project/_apis/distributedtask/taskgroups/", StringComparison.Ordinal))
+            {
+                Assert.Equal("dev.azure.com", uri.Host);
+                Assert.Equal("7.1", parameters["api-version"]);
+                TaskGroupReads++;
+                if (TaskGroupError is { } status)
+                    return Task.FromResult(new HttpResponseMessage(status));
+            }
             if (parameters.ContainsKey("path"))
             {
                 Assert.Equal("true", parameters["download"]);
@@ -227,6 +274,8 @@ public sealed class RepositoryTechnologyTests
                     ]}
                     """,
                 "release/definitions/17" => ReleaseDetail(),
+                "distributedtask/taskgroups/" + ParentGroup => ParentTaskGroup(),
+                "distributedtask/taskgroups/" + ChildGroup => ChildTaskGroup(),
                 "git/repositories/api/refs" => """{"value":[{"name":"refs/heads/main"},{"name":"refs/heads/staging"}]}""",
                 "git/repositories/api/items" when !parameters.ContainsKey("path") => ListItems(parameters["versionDescriptor.version"].ToString()),
                 "git/repositories/api/items" => parameters["path"].ToString() switch
@@ -239,9 +288,7 @@ public sealed class RepositoryTechnologyTests
                     "/Directory.Packages.props" => """<Project><ItemGroup><PackageVersion Include="MassTransit" Version="8.4.1" /></ItemGroup></Project>""",
                     "/Angular/package.json" => """{"dependencies":{"@angular/core":"^21.0.0"},"devDependencies":{"@opentelemetry/api":"^1.9.0"}}""",
                     "/Angular/package-lock.json" => """{"packages":{"node_modules/@angular/core":{"version":"21.2.4"}}}""",
-                    "/azure-pipelines-api.yml" or "/ci/custom.yml" => "steps:\n- task: Kubernetes@1",
-                    "/k8s/workload.yaml" => "apiVersion: apps/v1\nkind: Deployment",
-                    "/compose.yml" => "services:\n  api:\n    image: sample",
+                    "/src/Dockerfile.prod" => "FROM mcr.microsoft.com/dotnet/aspnet:10.0",
                     _ => throw new InvalidOperationException(uri.PathAndQuery)
                 },
                 _ => throw new InvalidOperationException(uri.PathAndQuery)
@@ -254,10 +301,13 @@ public sealed class RepositoryTechnologyTests
             Assert.Equal("main", branch);
             Listings++;
             var pipelinePath = yamlDefinition ? "/ci/custom.yml" : "/azure-pipelines-api.yml";
+            var dockerfile = HasDockerfile ? """,{"path":"/src/Dockerfile.prod"}""" : "";
+            var k8s = HasK8sDirectory ? """{"path":"/infra/K8s","gitObjectType":"tree"}""" : """{"path":"/infra/k8s"}""";
             return $$"""
                 {"value":[{"path":"/api.csproj"},{"path":"/sub/other.csproj"},{"path":"/Angular","isFolder":true},
                 {"path":"/Angular/package.json"},{"path":"/Angular/package-lock.json"},{"path":"/another/package.json"},
-                {"path":"{{pipelinePath}}"},{"path":"/k8s/workload.yaml"},{"path":"/compose.yml"},{"path":"/Directory.Packages.props"}]}
+                {"path":"{{pipelinePath}}"},{{k8s}},{"path":"/deploy/workload.yaml"},{"path":"/charts/Chart.yaml"},
+                {"path":"/compose.yml"},{"path":"/Directory.Packages.props"}{{dockerfile}}]}
                 """;
         }
 
@@ -274,12 +324,34 @@ public sealed class RepositoryTechnologyTests
         private string ReleaseDetail()
         {
             ReleaseDetails++;
-            return """
-                {"id":17,"environments":[{"deployPhases":[{"workflowTasks":[
+            var tasks = ReleaseTasks ?? """
+                [
                   {"taskId":"AFA7D54D-537B-4DC8-B60A-E0EEEA2C9A87","name":"Helm","enabled":true},
                   {"taskId":"CBC316A2-586F-4DEF-BE79-488A1F503564","name":"Kubernetes","enabled":false}
-                ]}]}]}
+                ]
                 """;
+            return $$"""{"id":17,"environments":[{"deployPhases":[{"workflowTasks":{{tasks}}}]}]}""";
         }
+
+        private static string ParentTaskGroup() => $$"""
+            {"value":[
+              {"name":"Platform","version":{"major":2,"minor":0,"patch":0},"tasks":[]},
+              {"name":"Platform","version":{"major":1,"minor":2,"patch":0},"tasks":[
+                {"enabled":true,"task":{"id":"{{ChildGroup}}","versionSpec":"2.1.0","definitionType":"metaTask"} }
+              ]},
+              {"name":"Platform","version":{"major":1,"minor":0,"patch":0},"tasks":[]}
+            ]}
+            """;
+
+        private static string ChildTaskGroup() => $$"""
+            {"value":[
+              {"name":"Kubernetes deploy","version":{"major":2,"minor":2,"patch":0},"tasks":[]},
+              {"name":"Kubernetes deploy","version":{"major":2,"minor":1,"patch":0},"tasks":[
+                {"enabled":true,"task":{"id":"{{ParentGroup}}","versionSpec":"1.*","definitionType":"metaTask"} },
+                {"enabled":true,"task":{"id":"DEE316A2-586F-4DEF-BE79-488A1F503DFE","versionSpec":"1.*","definitionType":"task"} },
+                {"enabled":false,"task":{"id":"AFA7D54D-537B-4DC8-B60A-E0EEEA2C9A87","versionSpec":"1.*","definitionType":"task"} }
+              ]}
+            ]}
+            """;
     }
 }

@@ -62,10 +62,14 @@ public sealed partial class AzureDevOpsClient
         {
             var paths = files.Where(item => !item.Folder).Select(item => item.Path).ToHashSet(StringComparer.Ordinal);
             var ordered = paths.OrderBy(path => path.Count(character => character == '/')).ThenBy(path => path, StringComparer.Ordinal).ToArray();
+            if (ordered.FirstOrDefault(TechnologyAnalysis.IsDockerfile) is { } dockerfile
+                && files.Where(item => item.Folder && SameId(Path.GetFileName(item.Path.TrimEnd('/')), "k8s"))
+                    .Select(item => item.Path).Order(StringComparer.Ordinal).FirstOrDefault() is { } k8s)
+                kubernetes.Add($"{dockerfile} + pasta {k8s}");
             var projects = ordered.Where(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).ToArray();
             var manifests = ordered.Where(path => Path.GetFileName(path) is var name
                 && (SameId(name, "global.json") || SameId(name, "Directory.Build.props") || SameId(name, "Directory.Packages.props")
-                    || name.StartsWith("Dockerfile", StringComparison.OrdinalIgnoreCase)
+                    || TechnologyAnalysis.IsDockerfile(path)
                     || SameId(name, "package.json") && IsAngularManifest(path))).ToArray();
             incomplete = projects.Length > settings.MaxProjectsPerRepository || manifests.Length > settings.MaxOtherManifestsPerRepository;
             foreach (var path in projects.Take(settings.MaxProjectsPerRepository).Concat(manifests.Take(settings.MaxOtherManifestsPerRepository)))
@@ -83,7 +87,7 @@ public sealed partial class AzureDevOpsClient
                         if (TechnologyAnalysis.Sdk(content) is { } sdk)
                             sdks.Add(sdk);
                     }
-                    else if (name.StartsWith("Dockerfile", StringComparison.OrdinalIgnoreCase))
+                    else if (TechnologyAnalysis.IsDockerfile(path))
                         images.UnionWith(TechnologyAnalysis.Images(content));
                     else if (SameId(name, "package.json"))
                     {
@@ -129,23 +133,6 @@ public sealed partial class AzureDevOpsClient
             bool IsPipeline(string path) => configuredPipelines.Contains(path) || TechnologyAnalysis.IsPipelineYaml(path);
             if (ordered.Any(IsPipeline))
                 pipelineType |= PipelineType.Yaml;
-            kubernetes.UnionWith(ordered.Where(TechnologyAnalysis.IsKubernetesConfig));
-            var deploymentFiles = ordered.Where(path => IsPipeline(path)
-                || TechnologyAnalysis.IsKubernetesManifestCandidate(path) && !TechnologyAnalysis.IsKubernetesConfig(path)).ToArray();
-            incomplete |= deploymentFiles.Length > settings.MaxOtherManifestsPerRepository;
-            foreach (var path in deploymentFiles.Take(settings.MaxOtherManifestsPerRepository))
-            {
-                if (await ReadManifest(repo, path, settings.MaxManifestBytes, token) is not { } content)
-                {
-                    incomplete = true;
-                    continue;
-                }
-                if (TechnologyAnalysis.IsKubernetesManifestCandidate(path) && TechnologyAnalysis.IsKubernetesManifest(content))
-                    kubernetes.Add(path);
-                if (IsPipeline(path))
-                    foreach (var task in TechnologyAnalysis.KubernetesPipelineTasks(content))
-                        kubernetes.Add($"{path}: {task}");
-            }
         }
         var url = $"{OrganizationUrl}/{Uri.EscapeDataString(_settings.Project.Trim())}/_git/{Uri.EscapeDataString(repo.Name)}";
         return new(repo.Id, repo.Name, url, branching,
@@ -154,7 +141,11 @@ public sealed partial class AzureDevOpsClient
             images.Order().Select(value => TechnologyAnalysis.DotNetVersion(value, value[(value.IndexOf(':') + 1)..], settings, today)).ToArray(),
             angular.OrderBy(version => version.Value).ToArray(), incomplete,
             new(pipelineType, kubernetes.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-                definitions.Incomplete || releases.Any(release => release.Incomplete)))
+                definitions.Incomplete || releases.Any(release => release.Incomplete))
+            {
+                KubernetesReadNotes = releases.SelectMany(release => release.ReadNotes).Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Order(StringComparer.OrdinalIgnoreCase).ToArray()
+            })
         {
             Technologies = catalog.Match(packages)
         };
