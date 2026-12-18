@@ -186,6 +186,8 @@ Deixe `FeatureFlags:Teams` vazio para listar todos os times (e incluir os itens 
 
 ## Aba Stack tecnológico
 
+Clique em uma barra para filtrar por categoria; clique novamente na barra ativa ou remova o filtro pelo marcador acima dos gráficos. Filtros de gráficos diferentes são combinados e cada gráfico mostra as opções disponíveis considerando os demais filtros. As seleções são lembradas pelo navegador e podem ser apagadas em **Limpar filtros**.
+
 A aba **Stack tecnológico** (`/tecnologia`) inventaria os repositórios monitorados (exclui inativos e os de `AzureDevOps:ExcludedRepositories`). Os filtros atualizam a tabela e os gráficos de modelos de branch, tipos de pipeline, hospedagem, versões .NET e versões do Angular. O primeiro acesso inicia a coleta em segundo plano; o snapshot em memória é renovado sob demanda a cada seis horas por padrão, sem bloquear a navegação. A coleta usa **Code (Read)**, **Build (Read)** e **Release (Read)** e os mesmos limites de concorrência das demais chamadas ao Azure DevOps.
 
 - **Modelo de branches:** classifica como **GitFlow** se houver pelo menos uma branch `develop`, `development`, `staging`, `release` ou `release/*`, sem distinguir maiúsculas de minúsculas. Sem essas branches, classifica como **Trunk-based**; a presença de `main` ou `master` não altera a regra. **Indefinido** significa que a lista de branches não pôde ser consultada. Destinos dos PRs completados nos últimos 90 dias e a mediana entre criação e fechamento desses PRs são apenas informativos.

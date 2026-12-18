@@ -220,7 +220,12 @@ td { font-variant-numeric: tabular-nums; }
 .technology-charts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-top: 18px; }
 .technology-bars, .technology-versions { list-style: none; margin: 0; padding: 0; }
 .technology-bars { display: grid; gap: 10px; margin-top: 12px; font-size: 13px; }
-.technology-bars li { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(55px, 1fr) 24px; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.technology-bar { display: grid; grid-template-columns: minmax(70px, 1fr) minmax(40px, 1fr) minmax(24px, auto); gap: 8px; align-items: center; overflow-wrap: anywhere; padding: 3px 6px; border-radius: 5px; }
+a.technology-bar:hover, a.technology-bar:focus-visible, .technology-bar[aria-current="true"] { background: #edf3ff; color: var(--blue); }
+.technology-bar[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--blue); font-weight: 700; }
+.technology-chart-hint { margin: 16px 0 0; color: var(--muted); font-size: 13px; }
+.technology-filter-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.technology-filter-chips a { display: inline-block; border: 1px solid var(--border); background: #edf3ff; border-radius: 1em; padding: 4px 9px; font-size: 13px; }
 .technology-bars meter { width: 100%; height: 14px; }
 .technology-bars meter::-webkit-meter-optimum-value { background: #3462da; }
 .technology-bars meter::-moz-meter-bar { background: #3462da; }

@@ -78,6 +78,27 @@ public sealed class NewTabLinkTests
         Assert.Equal(["GitFlow", "Trunk-based", "Indefinido"],
             Regex.Matches(fullTechnology, """<meter[^>]+aria-label="(GitFlow|Trunk-based|Indefinido)"[^>]*>""")
                 .Select(match => match.Groups[1].Value));
+        const string facetFilters = "ModeloBranch=GitFlow&TipoPipeline=YAML%20%2B%20Cl%C3%A1ssico&Hospedagem=Cloud%20(Kubernetes)&VersaoDotNet=net8.0&VersaoAngular=18.2.13%20(%5E18.0.0)";
+        var facetTechnology = WebUtility.HtmlDecode(await ReadFragment($"/tecnologia?handler=Data&{facetFilters}&Repositorio=catalogo&Repositorio=portal"));
+        Assert.Equal(5, Regex.Matches(facetTechnology, """aria-current="true" aria-label="Remover filtro""").Count);
+        Assert.Equal(["catalogo"], TechRows(facetTechnology));
+        Assert.Contains("""name="VersaoDotNet" value="net8.0""", facetTechnology);
+        Assert.Contains("""name="VersaoAngular" value="18.2.13 (^18.0.0)""", facetTechnology);
+        var removalUrl = Regex.Match(facetTechnology, """href="([^"]+)" data-preserve-sort aria-label="Remover filtro Modelos de branch: GitFlow""").Groups[1].Value;
+        Assert.StartsWith("/tecnologia?", removalUrl);
+        Assert.DoesNotContain("ModeloBranch=", removalUrl);
+        Assert.Contains("Repositorio=catalogo&Repositorio=portal", removalUrl);
+        Assert.Contains("VersaoDotNet=net8.0", removalUrl);
+        var branchFacet = await ReadFragment("/tecnologia?handler=Data&ModeloBranch=GitFlow&VersaoDotNet=obsolete");
+        Assert.Equal(["catalogo", "data-pipelines", "portal"], TechRows(branchFacet));
+        Assert.DoesNotContain("""aria-label="net10.0""", branchFacet);
+        var conflictingFacets = await ReadFragment("/tecnologia?handler=Data&ModeloBranch=GitFlow&VersaoDotNet=net10.0");
+        Assert.Empty(TechRows(conflictingFacets));
+        Assert.Contains("""class="technology-filter-chips""", conflictingFacets);
+
+        static IEnumerable<string> TechRows(string html) =>
+            Regex.Matches(html, """<th scope="row" data-sort-value="([^"]+)">""").Select(match => match.Groups[1].Value);
+
         var staleFilters = await ReadFragment("/?handler=Data&Repositorio=removed");
         Assert.Contains("Repositórios selecionados que não estão mais disponíveis foram ignorados.", WebUtility.HtmlDecode(staleFilters));
         Assert.Contains("href=\"#aprovacoes-prd\"", staleFilters);

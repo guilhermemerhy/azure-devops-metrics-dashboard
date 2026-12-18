@@ -1,23 +1,9 @@
 @model TechnologyModel
 @{
-    var rows = Model.Selected.ToArray();
+    var rows = Model.Selected;
     var repositories = Model.Repositories ?? [];
     var selected = repositories.Where(repo => Model.Repositorio.Contains(repo.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
-    BranchingModel[] branchOrder = [BranchingModel.GitFlow, BranchingModel.TrunkBased, BranchingModel.Undefined];
-    var models = branchOrder.Select(model => (Model: model, Count: rows.Count(row => row.Branching.Model == model)))
-        .Where(entry => entry.Model != BranchingModel.Undefined || entry.Count > 0)
-        .Select(entry => (Label: TechnologyModel.BranchLabel(entry.Model), entry.Count)).ToArray();
-    var pipelines = Enum.GetValues<PipelineType>().Select(type => (Label: TechnologyModel.PipelineLabel(type),
-        Count: rows.Count(row => row.Delivery.Pipelines == type))).ToArray();
-    var cloud = rows.Count(row => row.Delivery.Kubernetes);
-    (string Label, int Count)[] hosting = [(TechnologyModel.HostingLabel(true), cloud),
-        (TechnologyModel.HostingLabel(false), rows.Length - cloud)];
-    (string Label, int Count)[] Distribution(Func<RepositoryTechnology, IEnumerable<TechnologyVersion>> select) => rows
-        .SelectMany(row => select(row).Select(version => version.Value).Distinct(StringComparer.OrdinalIgnoreCase))
-        .GroupBy(version => version, StringComparer.OrdinalIgnoreCase).Select(group => (Label: group.Key, Count: group.Count()))
-        .OrderByDescending(entry => entry.Count).ThenBy(entry => entry.Label).ToArray();
-    var dotnet = Distribution(row => row.Frameworks);
-    var angular = Distribution(row => row.Angular);
+    var activeCharts = Model.Charts.Where(chart => chart.Active is not null).ToArray();
     string Percent(double? value) => value is { } number ? $"{number:N0}%" : "—";
     string Count(int? value) => value is { } number ? IndexModel.Count(number) : "—";
     string SortValues(IEnumerable<TechnologyVersion> versions) => string.Join(", ", versions.Select(version => version.Value));
@@ -32,6 +18,10 @@
         <div class="filters-heading"><h2 id="tech-filter-title">Filtros</h2><a asp-page="/Technology" data-clear-filters>Limpar filtros</a></div>
         <form method="get" class="filter-form technology-filter">
             <input type="hidden" name="ordemTecnologia" value="@Model.OrdemTecnologia" />
+            @foreach (var chart in activeCharts)
+            {
+                <input type="hidden" name="@chart.Name" value="@chart.Active!.Label" />
+            }
             <div class="repository-filter">
                 <span id="repo-filter-label">Repositórios</span>
                 <details id="repo-picker">
@@ -84,25 +74,45 @@
             <button type="submit" disabled="@(Model.Repositories is null)">Aplicar filtros <span aria-hidden="true">→</span></button>
         </form>
     </section>
+    @if (activeCharts.Length > 0)
+    {
+        <ul class="technology-filter-chips" aria-label="Filtros ativos dos gráficos">
+            @foreach (var chart in activeCharts)
+            {
+                var active = chart.Active!;
+                <li><a href="@active.Url" data-preserve-sort aria-label="Remover filtro @chart.Title: @active.Label">@chart.Title: @active.Label <span aria-hidden="true">×</span></a></li>
+            }
+        </ul>
+    }
     @if (Model.Repositories is null)
     {
         <p class="notice">O inventário é coletado em segundo plano. Você pode continuar navegando.</p>
     }
-    else if (rows.Length == 0)
-    {
-        <p class="notice">Nenhum repositório monitorado corresponde ao filtro.</p>
-    }
     else
     {
-        <div class="technology-charts">
-            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Modelos de branch", models, rows.Length)' />
-            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Tipos de pipeline", pipelines, rows.Length)' />
-            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Hospedagem", hosting, rows.Length)' />
-        </div>
-        <div class="technology-charts">
-            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Versões .NET", dotnet, rows.Length)' />
-            <partial name="_TechnologyDistribution" model='new TechnologyDistribution("Versões do Angular", angular, rows.Length)' />
-        </div>
+        @if (rows.Count > 0 || activeCharts.Length > 0)
+        {
+            <p class="technology-chart-hint">Selecione uma barra para filtrar. Cada gráfico mostra as opções compatíveis com os outros filtros.</p>
+            <div class="technology-charts">
+                @foreach (var chart in Model.Charts.Take(3))
+                {
+                    <partial name="_TechnologyDistribution" model="chart" />
+                }
+            </div>
+            <div class="technology-charts">
+                @foreach (var chart in Model.Charts.Skip(3))
+                {
+                    <partial name="_TechnologyDistribution" model="chart" />
+                }
+            </div>
+        }
+        @if (rows.Count == 0)
+        {
+            <p class="notice">Nenhum repositório monitorado corresponde ao filtro.</p>
+        }
+    }
+    @if (rows.Count > 0)
+    {
         <section class="flow-section" aria-labelledby="tech-table-title">
             <div class="section-heading">
                 <div><h2 id="tech-table-title">Stack por repositório</h2>

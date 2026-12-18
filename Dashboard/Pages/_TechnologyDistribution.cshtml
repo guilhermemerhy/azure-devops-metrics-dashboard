@@ -8,11 +8,23 @@
     else
     {
         <ul class="technology-bars">
-            @foreach (var item in Model.Values.Take(8))
+            @foreach (var item in Model.Values.Take(8).Concat(Model.Values.Skip(8).Where(bar => bar.Active)))
             {
-                <li><span>@item.Label</span><meter min="0" max="@Model.Total" value="@item.Count" aria-label="@item.Label"></meter><strong>@item.Count</strong></li>
+                <li>
+                    @if (item.Count > 0 || item.Active)
+                    {
+                        <a class="technology-bar" href="@item.Url" data-preserve-sort aria-current="@(item.Active ? "true" : null)"
+                           aria-label="@(item.Active ? "Remover filtro" : "Filtrar por") @item.Label — @item.Count repositórios">
+                            <span>@item.Label</span><meter min="0" max="@Model.Total" value="@item.Count" aria-label="@item.Label" aria-hidden="true"></meter><strong>@item.Count</strong>
+                        </a>
+                    }
+                    else
+                    {
+                        <div class="technology-bar"><span>@item.Label</span><meter min="0" max="@Model.Total" value="@item.Count" aria-label="@item.Label"></meter><strong>@item.Count</strong></div>
+                    }
+                </li>
             }
         </ul>
-        @if (Model.Values.Length > 8) { <p>8 categorias mais frequentes.</p> }
+        @if (Model.Values.Length > 8) { <p>8 categorias mais frequentes, além do filtro ativo.</p> }
     }
 </article>
