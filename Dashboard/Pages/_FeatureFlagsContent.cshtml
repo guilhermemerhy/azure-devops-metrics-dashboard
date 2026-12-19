@@ -5,7 +5,7 @@
         <nav class="section-nav" aria-label="Listas de Feature Flags">
             <a href="#divida">Dívida de Feature Flags</a>
             <a href="#remocao">Fila de remoção <span class="meta" data-flag-nav-count="remocao">@IndexModel.Count(Model.Candidates.Count)</span></a>
-            <a href="#sem-pai">Demandas sem item pai <span class="meta" data-flag-nav-count="sem-pai">@IndexModel.Count(Model.OpenWithoutParent.Count)</span></a>
+            <a href="#sem-pai">Demandas sem item pai ou relacionado <span class="meta" data-flag-nav-count="sem-pai">@IndexModel.Count(Model.OpenWithoutParent.Count)</span></a>
         </nav>
     }
 
@@ -13,7 +13,7 @@
         <span class="filter-icon rule-mark" aria-hidden="true">✓</span>
         <div>
             <h2 id="rule-title">Critério de inclusão <partial name="_MetricHelp" model='"flagCriteria"' /></h2>
-            <p>Na fila de remoção, o item pai da demanda do tipo <strong>@Model.Rules.WorkItemType</strong> deve estar em
+            <p>Na fila de remoção, o item pai da demanda do tipo <strong>@Model.Rules.WorkItemType</strong> ou, na ausência dele, todos os itens relacionados devem estar em
                 <strong>@string.Join(", ", Model.Rules.ClosedStates.Where(s => !string.IsNullOrWhiteSpace(s)))</strong>
                 há mais de <strong>@Model.Rules.DaysThreshold dias</strong>. A lista é para revisão: nenhuma flag é removida automaticamente.</p>
         </div>
@@ -59,14 +59,14 @@
     {
         <div class="snapshot-placeholders" aria-hidden="true">
             <section class="panel">Dívida de Feature Flags</section><section class="panel">Fila de remoção</section>
-            <section class="panel">Demandas sem item pai</section>
+            <section class="panel">Demandas sem item pai ou relacionado</section>
         </div>
     }
     else
     {
         <section class="panel repository-panel flag-panel" id="remocao" aria-labelledby="flag-queue-title">
             <div class="section-heading">
-                <div><h2 id="flag-queue-title">Lista de remoção de feature flags <partial name="_MetricHelp" model='"flagQueue"' /></h2><p>Por padrão, demandas com o item pai fechado há mais tempo aparecem primeiro.</p></div>
+                <div><h2 id="flag-queue-title">Lista de remoção de feature flags <partial name="_MetricHelp" model='"flagQueue"' /></h2><p>A ordem padrão usa o fechamento do pai ou do último item relacionado a fechar.</p></div>
                 <span class="meta" data-flag-count data-flag-noun="candidata" aria-live="polite">@IndexModel.Count(Model.Candidates.Count) @(Model.Candidates.Count == 1 ? "candidata" : "candidatas")</span>
             </div>
             @if (Model.Candidates.Count == 0)
@@ -82,9 +82,9 @@
                             <th scope="col"><button type="button" data-sort="demanda" data-sort-type="number">Demanda</button></th>
                             <th scope="col"><button type="button" data-sort="estado">Estado</button></th>
                             <th scope="col"><button type="button" data-sort="responsavel">Responsável</button></th>
-                            <th scope="col"><button type="button" data-sort="pai" data-sort-type="number">Item pai</button></th>
+                            <th scope="col"><button type="button" data-sort="pai" data-sort-type="number">Item pai / relacionado</button></th>
                             <th scope="col"><button type="button" data-sort="idade" data-sort-type="number">Idade da flag</button> <partial name="_MetricHelp" model='"flagAge"' /></th>
-                            <th scope="col" aria-sort="ascending"><button type="button" data-sort="fechamento" data-sort-type="date">Fechamento do pai (UTC)</button></th>
+                            <th scope="col" aria-sort="ascending"><button type="button" data-sort="fechamento" data-sort-type="date">Fechamento (UTC)</button></th>
                         </tr></thead>
                         <tbody>
                         @foreach (var candidate in Model.Candidates)
@@ -103,19 +103,28 @@
                                 </th>
                                 <td><span class="flag-state">@candidate.Demand.State</span></td>
                                 <td data-flag-assignee data-sort-value="@(candidate.Demand.AssignedTo?.Trim() ?? "")">@FeatureFlagsModel.Assignee(candidate.Demand)</td>
-                                <td class="flag-parent" data-sort-value="@candidate.Parent.Id">
-                                    @if (candidate.Parent.Url is { } parentUrl)
+                                <td class="flag-parent" data-sort-value="@candidate.References[0].Id">
+                                    @foreach (var reference in candidate.References)
                                     {
-                                        <a href="@parentUrl" class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</a>
-                                    }
-                                    else
-                                    {
-                                        <span class="flag-work-item"><span>#@candidate.Parent.Id</span> @candidate.Parent.Title</span>
+                                        <div>
+                                            @if (!candidate.Demand.HasParent)
+                                            {
+                                                <span class="meta">Relacionado</span>
+                                            }
+                                            @if (reference.Url is { } referenceUrl)
+                                            {
+                                                <a href="@referenceUrl" class="flag-work-item"><span>#@reference.Id</span> @reference.Title</a>
+                                            }
+                                            else
+                                            {
+                                                <span class="flag-work-item"><span>#@reference.Id</span> @reference.Title</span>
+                                            }
+                                        </div>
                                     }
                                 </td>
                                 <td data-sort-value="@(age?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "")">@(age is { } days ? $"{days:N0} dias" : "—")</td>
-                                <td data-sort-value="@candidate.ParentClosedAt.ToString("O")"><div class="closure">
-                                    <time datetime="@candidate.ParentClosedAt.ToString("O")">@candidate.ParentClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time>
+                                <td data-sort-value="@candidate.ClosedAt.ToString("O")"><div class="closure">
+                                    <time datetime="@candidate.ClosedAt.ToString("O")">@candidate.ClosedAt.UtcDateTime.ToString("dd/MM/yyyy")</time>
                                     <span class="flag-age">Há @candidate.DaysSinceClosed dias</span>
                                 </div></td>
                             </tr>
@@ -127,12 +136,12 @@
         </section>
         <section class="panel repository-panel flag-panel" id="sem-pai" aria-labelledby="unparented-title">
             <div class="section-heading">
-                <div><h2 id="unparented-title">Demands abertas sem parent <partial name="_MetricHelp" model='"unparentedFlags"' /></h2><p>Demandas abertas que não têm vínculo com um item pai.</p></div>
+                <div><h2 id="unparented-title">Demandas abertas sem item pai ou relacionado <partial name="_MetricHelp" model='"unparentedFlags"' /></h2><p>Demandas abertas sem vínculo Parent nem Related.</p></div>
                 <span class="meta" data-flag-count data-flag-noun="demanda" aria-live="polite">@IndexModel.Count(Model.OpenWithoutParent.Count) @(Model.OpenWithoutParent.Count == 1 ? "demanda" : "demandas")</span>
             </div>
             @if (Model.OpenWithoutParent.Count == 0)
             {
-                <p class="table-empty">Nenhuma demanda aberta sem item pai.</p>
+                <p class="table-empty">Nenhuma demanda aberta sem item pai ou relacionado.</p>
             }
             else
             {

@@ -49,7 +49,7 @@ public sealed class FeatureFlagsModel(BackgroundMetrics source, TimeProvider clo
         var restrictBoards = Boards is not null && configuredTeams.Count > 0;
         bool InScope(FlagWorkItem item) => !restrictBoards || Boards!.Any(board => board.Matches(item.AreaPath));
         var demands = workItems.Demands.Where(InScope).ToArray();
-        var candidates = FeatureFlagReview.Select(workItems.Demands.Concat(workItems.Parents), Rules, Now);
+        var candidates = FeatureFlagReview.Select(workItems.Demands, Rules, Now, workItems.LinkedItems);
         if (includeLists)
         {
             Candidates = candidates.Where(candidate => InScope(candidate.Demand)).ToArray();

@@ -28,6 +28,7 @@ public sealed class NewTabLinkTests
         builder.Services.AddSingleton<IFeatureFlagSource, DemoFlagsWithLinks>();
         builder.Services.AddSingleton<IMetricsSource, DemoMetricsSource>();
         builder.Services.Configure<AzureDevOpsOptions>(options => options.DemoMode = true);
+        builder.Services.Configure<FeatureFlagsOptions>(options => options.ClosedStates = ["Closed"]);
 
         await using var app = builder.Build();
         app.MapRazorPages();
@@ -46,7 +47,13 @@ public sealed class NewTabLinkTests
         CheckFilterPreferences(flags, "flags", "/feature-flags");
         CheckFilterPreferences(catalog, "technology", "/tecnologia");
         CheckLinks(await ReadFragment("/?handler=Data"), client.BaseAddress, "href=\"#aprovacoes-prd\"");
-        CheckLinks(await ReadFragment("/feature-flags?handler=Data"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
+        var flagFragment = await ReadFragment("/feature-flags?handler=Data");
+        CheckLinks(flagFragment, client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
+        var relatedRow = Regex.Match(flagFragment, """data-sort-value="516"(?:(?!</tr>)[\s\S])*""").Value;
+        Assert.Equal(2, Regex.Matches(relatedRow, ">Relacionado<").Count);
+        Assert.Contains("https://dev.azure.com/example/_workitems/edit/466", relatedRow);
+        Assert.Contains("https://dev.azure.com/example/_workitems/edit/501", relatedRow);
+        Assert.DoesNotContain("data-sort-value=\"516\"", flagFragment.Split("id=\"sem-pai\"")[1]);
         CheckLinks(await ReadFragment("/feature-flags?handler=Debt"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
         var technology = await ReadFragment("/tecnologia?handler=Data&Repositorio=commerce&Repositorio=removed");
         Assert.Contains("aria-label=\"net10.0\"", technology);
@@ -182,10 +189,12 @@ public sealed class NewTabLinkTests
         public async Task<FlagReviewItems> LoadReviewItemsAsync(string workItemType, CancellationToken cancellationToken)
         {
             var data = await demo.LoadReviewItemsAsync(workItemType, cancellationToken);
-            return data with { Demands = data.Demands.Select(item => item with
+            return data with { Demands = WithLinks(data.Demands), LinkedItems = WithLinks(data.LinkedItems) };
+
+            static FlagWorkItem[] WithLinks(IEnumerable<FlagWorkItem> items) => items.Select(item => item with
             {
                 Url = $"https://dev.azure.com/example/_workitems/edit/{item.Id}"
-            }).ToArray() };
+            }).ToArray();
         }
     }
 }

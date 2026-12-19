@@ -16,11 +16,15 @@ public sealed class FeatureFlagsOptions
 public sealed record FlagWorkItem(int Id, string Type, string Title, string State, int? ParentId,
     DateTimeOffset? ClosedDate, DateTimeOffset? StateChangeDate, string? Url, string? AssignedTo = null,
     bool HasParentLink = false, string? Tags = null, DateTimeOffset? CreatedAt = null, string? AreaPath = null,
-    string? Description = null);
+    string? Description = null, IReadOnlyList<int?>? RelatedIds = null)
+{
+    public bool HasParent => ParentId is not null || HasParentLink;
+    public IReadOnlyList<int?> ReferenceIds => HasParent ? [ParentId] : RelatedIds ?? [];
+}
 
-public sealed record FlagCandidate(FlagWorkItem Demand, FlagWorkItem Parent, DateTimeOffset ParentClosedAt, int DaysSinceClosed);
+public sealed record FlagCandidate(FlagWorkItem Demand, IReadOnlyList<FlagWorkItem> References, DateTimeOffset ClosedAt, int DaysSinceClosed);
 
-public sealed record FlagReviewItems(IReadOnlyList<FlagWorkItem> Demands, IReadOnlyList<FlagWorkItem> Parents,
+public sealed record FlagReviewItems(IReadOnlyList<FlagWorkItem> Demands, IReadOnlyList<FlagWorkItem> LinkedItems,
     IReadOnlyList<FlagBoard>? Boards = null);
 
 public sealed record FlagBoard(string Id, string Name, IReadOnlyList<FlagBoardArea> AreaPaths)
@@ -80,31 +84,45 @@ public static class FeatureFlagReview
     internal static HashSet<string> ClosedDemandStates(FeatureFlagsOptions options) =>
         options.ClosedStates.Select(state => state.Trim()).Concat(["Closed", "Removed"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    public static IReadOnlyList<FlagCandidate> Select(IEnumerable<FlagWorkItem> items, FeatureFlagsOptions options, DateTimeOffset now)
+    public static IReadOnlyList<FlagCandidate> Select(IEnumerable<FlagWorkItem> items, FeatureFlagsOptions options, DateTimeOffset now,
+        IEnumerable<FlagWorkItem>? linkedItems = null)
     {
-        var byId = items.DistinctBy(item => item.Id).ToDictionary(item => item.Id);
+        var demands = items.DistinctBy(item => item.Id).ToArray();
+        var byId = demands.Concat(linkedItems ?? []).DistinctBy(item => item.Id).ToDictionary(item => item.Id);
         var closedStates = options.ClosedStates.Select(state => state.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var closedDemandStates = ClosedDemandStates(options);
         var candidates = new List<FlagCandidate>();
-        foreach (var demand in byId.Values)
+        var threshold = TimeSpan.FromDays(options.DaysThreshold);
+        foreach (var demand in demands)
         {
-            if (!IsOpenFlagDemand(demand, options, closedDemandStates)
-                || demand.ParentId is not { } parentId || parentId == demand.Id
-                || !byId.TryGetValue(parentId, out var parent) || !closedStates.Contains(parent.State)
-                || (parent.ClosedDate ?? parent.StateChangeDate) is not { } closedAt)
+            if (!IsOpenFlagDemand(demand, options, closedDemandStates))
                 continue;
-            var age = now - closedAt;
-            if (age > TimeSpan.FromDays(options.DaysThreshold))
-                candidates.Add(new(demand, parent, closedAt, (int)age.TotalDays));
+            var ids = demand.ReferenceIds.Distinct().ToArray();
+            if (ids.Length == 0)
+                continue;
+            var references = new List<FlagWorkItem>(ids.Length);
+            var lastClosed = DateTimeOffset.MinValue;
+            foreach (var referenceId in ids)
+            {
+                if (referenceId is not { } id || id == demand.Id || !byId.TryGetValue(id, out var reference)
+                    || !closedStates.Contains(reference.State) || (reference.ClosedDate ?? reference.StateChangeDate) is not { } closedAt
+                    || now - closedAt <= threshold)
+                    break;
+                references.Add(reference);
+                if (closedAt > lastClosed)
+                    lastClosed = closedAt;
+            }
+            if (references.Count == ids.Length)
+                candidates.Add(new(demand, references.OrderBy(reference => reference.Id).ToArray(), lastClosed, (int)(now - lastClosed).TotalDays));
         }
-        return candidates.OrderBy(candidate => candidate.ParentClosedAt).ThenBy(candidate => candidate.Demand.Id).ToArray();
+        return candidates.OrderBy(candidate => candidate.ClosedAt).ThenBy(candidate => candidate.Demand.Id).ToArray();
     }
 
     public static IReadOnlyList<FlagWorkItem> SelectOpenWithoutParent(IEnumerable<FlagWorkItem> demands, FeatureFlagsOptions options)
     {
         var closedStates = ClosedDemandStates(options);
         return demands.Where(demand => IsOpenFlagDemand(demand, options, closedStates)
-                && demand.ParentId is null && !demand.HasParentLink)
+                && demand.ReferenceIds.Count == 0)
             .DistinctBy(demand => demand.Id)
             .OrderBy(demand => demand.Id)
             .ToArray();

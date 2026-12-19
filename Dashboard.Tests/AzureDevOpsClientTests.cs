@@ -246,10 +246,11 @@ public sealed class AzureDevOpsClientTests
 
         var items = await source.LoadReviewItemsAsync("Demand", CancellationToken.None);
         var options = new FeatureFlagsOptions { ClosedStates = ["Closed"] };
-        var result = FeatureFlagReview.Select(items.Demands.Concat(items.Parents), options,
-            new DateTimeOffset(2025, 3, 25, 0, 0, 0, TimeSpan.Zero));
+        var result = FeatureFlagReview.Select(items.Demands, options,
+            new DateTimeOffset(2025, 3, 25, 0, 0, 0, TimeSpan.Zero), items.LinkedItems);
 
-        var candidate = Assert.Single(result);
+        Assert.Equal(new[] { 5, 6 }, result.Select(candidate => candidate.Demand.Id));
+        var candidate = result[0];
         Assert.Equal(5, candidate.Demand.Id);
         Assert.Equal("Ana Ribeiro", candidate.Demand.AssignedTo);
         var board = Assert.Single(items.Boards!);
@@ -260,14 +261,17 @@ public sealed class AzureDevOpsClientTests
         Assert.False(board.Matches(@"Meu Projeto\Outro\Filho"));
         Assert.True(board.Matches(@"Meu Projeto\Outro"));
         Assert.False(board.Matches(null));
-        Assert.Equal(52, candidate.Parent.Id);
-        Assert.Equal("https://dev.azure.com/org/Projeto%20Pai/_workitems/edit/52", candidate.Parent.Url);
+        var parent = Assert.Single(candidate.References);
+        Assert.Equal(52, parent.Id);
+        Assert.Equal("https://dev.azure.com/org/Projeto%20Pai/_workitems/edit/52", parent.Url);
         Assert.Equal(21, candidate.DaysSinceClosed);
-        var withoutParent = Assert.Single(FeatureFlagReview.SelectOpenWithoutParent(items.Demands, options));
-        Assert.Equal(6, withoutParent.Id);
-        Assert.Null(withoutParent.AssignedTo);
+        var related = result[1];
+        Assert.Null(related.Demand.AssignedTo);
+        Assert.False(related.Demand.HasParent);
+        Assert.Equal(new[] { 52, 53 }, related.References.Select(item => item.Id));
+        Assert.Empty(FeatureFlagReview.SelectOpenWithoutParent(items.Demands, options));
         var afterRefresh = await source.LoadReviewItemsAsync("Demand", CancellationToken.None);
-        Assert.Equal(52, Assert.Single(afterRefresh.Parents).Id);
+        Assert.Equal(new[] { 52, 53 }, afterRefresh.LinkedItems.Select(item => item.Id).Order());
         Assert.Equal(3, handler.Paths.Count(path => path.Contains("wit/workitemsbatch")));
     }
 
@@ -480,18 +484,18 @@ public sealed class AzureDevOpsClientTests
                     Assert.Equal(HttpMethod.Post, request.Method);
                     using (var batch = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)))
                     {
-                        var itemId = batch.RootElement.GetProperty("ids")[0].GetInt32();
+                        var batchIds = batch.RootElement.GetProperty("ids").EnumerateArray().Select(id => id.GetInt32()).ToArray();
                         Assert.Equal("Relations", batch.RootElement.GetProperty("$expand").GetString());
-                        return itemId switch
+                        return batchIds[0] switch
                         {
                             5 => Json("""
                                 {"value":[
                                   {"id":5,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand A","System.Tags":"featureFlags","System.State":"Active","System.TeamProject":"Meu Projeto","System.AreaPath":"Meu Projeto\\Comércio\\Checkout","System.AssignedTo":{"displayName":"Ana Ribeiro"}},"relations":[{"rel":"System.LinkTypes.Hierarchy-Reverse","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
-                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand B","System.Description":"<p>Usar uma <strong>Fl&#225;g</strong>.</p>","System.State":"New","System.Parent":null,"System.AssignedTo":null},"relations":[null,{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"}]},
+                                  {"id":6,"fields":{"System.WorkItemType":"Demand","System.Title":"Demand B","System.Description":"<p>Usar uma <strong>Fl&#225;g</strong>.</p>","System.State":"New","System.Parent":null,"System.AssignedTo":null},"relations":[null,{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/52"},{"rel":"System.LinkTypes.Related","url":"https://dev.azure.com/org/_apis/wit/workItems/53"}]},
                                   {"id":7,"fields":null},{"id":8},null
                                 ]}
                                 """),
-                            52 => Json("""{"value":[{"id":52,"fields":{"System.WorkItemType":"Feature","System.Title":"Feature pai","System.State":"Closed","Microsoft.VSTS.Common.StateChangeDate":"2025-03-04T00:00:00Z","System.TeamProject":"Projeto Pai"}}]}"""),
+                            52 when batchIds.SequenceEqual(new[] { 52, 53 }) => Json("""{"value":[{"id":52,"fields":{"System.WorkItemType":"Feature","System.Title":"Feature pai","System.State":"Closed","Microsoft.VSTS.Common.StateChangeDate":"2025-03-04T00:00:00Z","System.TeamProject":"Projeto Pai"}},{"id":53,"fields":{"System.WorkItemType":"Feature","System.Title":"Feature relacionada","System.State":"Closed","Microsoft.VSTS.Common.StateChangeDate":"2025-03-01T00:00:00Z"}}]}"""),
                             _ => throw new InvalidOperationException("Work item inesperado")
                         };
                     }

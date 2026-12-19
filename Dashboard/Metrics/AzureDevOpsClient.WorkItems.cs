@@ -39,29 +39,29 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
 
         var knownIds = demands.Select(item => item.Id).ToHashSet();
         var closed = FeatureFlagReview.ClosedDemandStates(rules);
-        var parents = demands.Where(item => !string.IsNullOrWhiteSpace(item.State) && !closed.Contains(item.State.Trim()))
-            .Select(item => item.ParentId).OfType<int>()
+        var linkedIds = demands.Where(item => !string.IsNullOrWhiteSpace(item.State) && !closed.Contains(item.State.Trim()))
+            .SelectMany(item => item.ReferenceIds).OfType<int>()
             .Where(id => !knownIds.Contains(id)).Distinct();
-        var parentItems = new System.Collections.Concurrent.ConcurrentBag<FlagWorkItem>();
-        object ParentKey(int id) => ("flag-parent", OrganizationUrl, id);
+        var linkedItems = new System.Collections.Concurrent.ConcurrentBag<FlagWorkItem>();
+        object LinkedKey(int id) => ("flag-linked-item", OrganizationUrl, id);
         var missing = new List<int>();
-        foreach (var id in parents)
+        foreach (var id in linkedIds)
         {
-            if (cache is not null && cache.TryGetValue<FlagWorkItem>(ParentKey(id), out var cached) && cached is not null)
-                parentItems.Add(cached);
+            if (cache is not null && cache.TryGetValue<FlagWorkItem>(LinkedKey(id), out var cached) && cached is not null)
+                linkedItems.Add(cached);
             else
                 missing.Add(id);
         }
         await Parallel.ForEachAsync(missing.Chunk(WorkItemBatchSize), Parallelism(cancellationToken), async (batch, token) =>
         {
-            foreach (var parent in await ReadWorkItems(batch, token))
+            foreach (var linked in await ReadWorkItems(batch, token))
             {
                 if (_settings.CacheMinutes > 0)
-                    cache?.Set(ParentKey(parent.Id), parent, TimeSpan.FromMinutes(_settings.CacheMinutes));
-                parentItems.Add(parent);
+                    cache?.Set(LinkedKey(linked.Id), linked, TimeSpan.FromMinutes(_settings.CacheMinutes));
+                linkedItems.Add(linked);
             }
         });
-        return new(demands, parentItems.ToArray(), await boards);
+        return new(demands, linkedItems.ToArray(), await boards);
     }
 
     private async Task<List<FlagWorkItem>> ReadWorkItems(IEnumerable<int> ids, CancellationToken cancellationToken)
@@ -100,9 +100,9 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         int? parent = fields.TryGetValue("System.Parent", out var item) && item.ValueKind == JsonValueKind.Number
             && item.TryGetInt32(out var id) ? id : null;
         var parentLink = dto.Relations?.FirstOrDefault(relation => relation?.Rel == "System.LinkTypes.Hierarchy-Reverse");
-        if (parent is null && Uri.TryCreate(parentLink?.Url, UriKind.Absolute, out var parentUrl)
-            && int.TryParse(parentUrl.Segments.LastOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out var linkedId))
-            parent = linkedId;
+        parent ??= RelationId(parentLink);
+        var related = dto.Relations?.Where(relation => relation?.Rel == "System.LinkTypes.Related")
+            .Select(RelationId).Distinct().ToArray();
         string? assignedTo = null;
         if (fields.TryGetValue("System.AssignedTo", out var identity) && identity.ValueKind == JsonValueKind.Object
             && identity.TryGetProperty("displayName", out var displayName) && displayName.ValueKind == JsonValueKind.String)
@@ -111,7 +111,12 @@ public sealed partial class AzureDevOpsClient : IFeatureFlagSource
         return new(dto.Id, Text("System.WorkItemType") ?? "", Text("System.Title") ?? "", Text("System.State") ?? "",
             parent, Date("Microsoft.VSTS.Common.ClosedDate"), Date("Microsoft.VSTS.Common.StateChangeDate"),
             $"{OrganizationUrl}/{project}/_workitems/edit/{dto.Id}", assignedTo, parentLink is not null, Text("System.Tags"),
-            Date("System.CreatedDate"), Text("System.AreaPath"), Text("System.Description"));
+            Date("System.CreatedDate"), Text("System.AreaPath"), Text("System.Description"), related);
+
+        static int? RelationId(WorkItemRelation? relation) =>
+            Uri.TryCreate(relation?.Url, UriKind.Absolute, out var url)
+            && int.TryParse(url.Segments.LastOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            && id > 0 ? id : null;
     }
 
     private sealed record WorkItemReference(int Id);

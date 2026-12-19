@@ -173,8 +173,8 @@ A visão de **Dívida de Feature Flags** mostra a quantidade de demandas abertas
 
 A aba é de revisão, não remove flags nem altera work items. Ela tem duas listas:
 
-- **Lista de remoção de feature flags:** inclui demandas abertas cujo pai direto está atualmente em `Closed` por padrão e cujo fechamento ocorreu há **mais de 15 dias** (não exatamente 15). Se `Microsoft.VSTS.Common.ClosedDate` estiver ausente, usa `Microsoft.VSTS.Common.StateChangeDate`. Demandas sem pai legível ou sem data válida não são incluídas.
-- **Demands abertas sem parent:** inclui demandas abertas sem vínculo com um pai. Uma demanda com vínculo a um pai inacessível não é considerada sem pai.
+- **Lista de remoção de feature flags:** inclui demandas abertas cujo pai direto está atualmente em `Closed` por padrão e cujo fechamento ocorreu há **mais de 15 dias** (não exatamente 15). Sem pai, aplica o mesmo critério a todos os itens com vínculo direto `Related`, mostra esses itens como **Relacionado** e usa o fechamento mais recente na tabela. O pai tem prioridade quando ambos os vínculos existem. Se `Microsoft.VSTS.Common.ClosedDate` estiver ausente, usa `Microsoft.VSTS.Common.StateChangeDate`. Um item de referência inacessível ou sem data válida impede a inclusão na fila.
+- **Demandas abertas sem item pai ou relacionado:** inclui apenas demandas abertas sem vínculo `Parent` nem `Related`, mesmo que um item vinculado não possa ser consultado.
 
 As duas listas excluem demandas em `Closed`, `Removed` ou nos estados de `ClosedStates`. Buscam `Flag` ou `Flags` no título, nas tags e no texto da descrição (`System.Description`, sem HTML), sem distinguir maiúsculas ou acentos. Incluem formas como `FeatureFlag` e `flag-x`, mas não palavras como `flagged`. `FF` continua aceito como palavra inteira no título e na descrição, ou como tag própria. Como a busca é textual, uma menção a “flag” fora do contexto de Feature Flags também pode entrar. O WIQL pagina todos os itens do tipo configurado para não depender da tokenização do texto rico no Azure DevOps. As listas mostram a pessoa atribuída à demanda (`System.AssignedTo`) ou **Não atribuído** quando o campo está vazio.
 
