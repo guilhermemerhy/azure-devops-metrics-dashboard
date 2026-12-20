@@ -44,6 +44,7 @@ builder.Services.AddOptions<TechnologyOptions>().BindConfiguration("Technology")
     .PostConfigure(o => o.CompactCatalog = builder.Configuration["STACK_TECHNOLOGIES"])
     .Validate(o => o.RefreshHours is >= 1 and <= 168 && o.LookbackDays is >= 1 and <= 365
         && o.MaxProjectsPerRepository is >= 1 and <= 100 && o.MaxOtherManifestsPerRepository is >= 1 and <= 100
+        && o.MaxAppSettingsPerRepository is >= 1 and <= 100
         && o.MaxManifestBytes is >= 1024 and <= 16 * 1024 * 1024, "Configure limites válidos em Technology.")
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);

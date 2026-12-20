@@ -41,7 +41,7 @@ internal static class TechnologyDemo
                 new("nuget", "MassTransit.Azure.ServiceBus.Core", "8.3.6", "/Catalogo.Api.csproj")
             ],
             ["portal"] = [new("npm", "@azure/app-configuration", "^1.9.0", "/Angular/package.json")],
-            ["data-pipelines"] = [new("nuget", "OpenTelemetry", null, "/Data.Pipelines.csproj")]
+            ["data-pipelines"] = [new("appsettings", "OpenTelemetry", null, "/src/Data.Pipelines/appsettings.Production.json")]
         };
         return rows.Where(row => !excluded.Contains(row.Id))
             .Select(row => row with { Technologies = catalog.Match(packages.GetValueOrDefault(row.Id) ?? []) }).ToArray();

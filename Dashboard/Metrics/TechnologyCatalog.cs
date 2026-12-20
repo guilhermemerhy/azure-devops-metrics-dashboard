@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 
@@ -16,7 +17,7 @@ internal sealed class TechnologyCatalog
 {
     private static readonly TechnologyCatalogEntry[] Defaults =
     [
-        new() { Name = "OpenTelemetry", Packages = ["OpenTelemetry*", "npm:@opentelemetry/*"] },
+        new() { Name = "OpenTelemetry", Packages = ["OpenTelemetry*", "npm:@opentelemetry/*", "appsettings:OpenTelemetry"] },
         new() { Name = "MassTransit", Packages = ["MassTransit*"] },
         new() { Name = "Azure App Configuration", Packages =
             ["Microsoft.Extensions.Configuration.AzureAppConfiguration", "Microsoft.Azure.AppConfiguration.AspNetCore", "npm:@azure/app-configuration"] }
@@ -24,6 +25,7 @@ internal sealed class TechnologyCatalog
 
     private readonly Dictionary<string, HashSet<PackagePattern>> entries = new(StringComparer.OrdinalIgnoreCase);
     internal IEnumerable<string> Names => entries.Keys;
+    internal IReadOnlySet<string> AppSettingsKeys { get; }
 
     internal TechnologyCatalog(TechnologyOptions settings)
     {
@@ -39,6 +41,8 @@ internal sealed class TechnologyCatalog
                 patterns.Add(pattern);
             }
         }
+        AppSettingsKeys = entries.Values.SelectMany(patterns => patterns).Where(pattern => pattern.Ecosystem == "appsettings")
+            .Select(pattern => pattern.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     private static IEnumerable<TechnologyCatalogEntry> Parse(string? value)
@@ -67,6 +71,8 @@ internal sealed class TechnologyCatalog
             var parts = value.Trim().ToLowerInvariant().Split(':', 2);
             var ecosystem = parts.Length == 1 ? "nuget" : parts[0].Trim();
             var package = parts[^1].Trim();
+            if (ecosystem == "appsettings")
+                return package.Length > 0 ? new(ecosystem, package, false) : null;
             var prefix = package.EndsWith('*');
             var name = prefix ? package[..^1] : package;
             return ecosystem is "nuget" or "npm" && name.Length > 0 && !name.Contains('*') && !name.Any(char.IsWhiteSpace)
@@ -81,6 +87,22 @@ internal sealed class TechnologyCatalog
 
 internal static partial class TechnologyAnalysis
 {
+    internal static bool IsAppSettings(string name) => name.StartsWith("appsettings", StringComparison.OrdinalIgnoreCase)
+        && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+
+    internal static IEnumerable<TechnologyPackage> AppSettingsDeclarations(string content, string path, IReadOnlySet<string> keys)
+    {
+        var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(content), new JsonReaderOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true, MaxDepth = int.MaxValue
+        });
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read())
+            if (reader.TokenType == JsonTokenType.PropertyName && reader.GetString() is { } name && keys.Contains(name))
+                found.Add(name);
+        return found.Select(name => new TechnologyPackage("appsettings", name, null, path));
+    }
+
     internal static IEnumerable<TechnologyPackage> NugetPackages(XDocument project, string path, bool central) =>
         project.Descendants().Where(element => element.Parent?.Name.LocalName == "ItemGroup"
             && element.Name.LocalName == (central ? "PackageVersion" : "PackageReference"))

@@ -127,6 +127,32 @@ public sealed class RepositoryTechnologyTests
     }
 
     [Fact]
+    public void ReadsOnlyExactAppSettingsKeysIncludingConfiguredKeys()
+    {
+        var catalog = new TechnologyCatalog(new() { CompactCatalog = "Tracing=appsettings:Tracing" });
+        var declarations = TechnologyAnalysis.AppSettingsDeclarations("""
+            {
+              // "OpenTelemetry": {},
+              "Example": "OpenTelemetry",
+              "OpenTelemetryExtra": {},
+              "Services": [{"oPeNtElEmEtRy": {}, "TRACING": true,}, {"OpenTelemetry": {}}],
+            }
+            """, "/src/appsettings.Development.json", catalog.AppSettingsKeys);
+        var matches = catalog.Match(declarations);
+        Assert.Equal(["OpenTelemetry", "Tracing"], matches.Select(match => match.Name));
+        Assert.All(matches, match =>
+        {
+            var evidence = Assert.Single(match.Packages);
+            Assert.Equal("appsettings", evidence.Ecosystem);
+            Assert.Null(evidence.Version);
+            Assert.Equal("/src/appsettings.Development.json", evidence.Path);
+        });
+        Assert.Empty(TechnologyAnalysis.AppSettingsDeclarations("""
+            {"Other":"OpenTelemetry","OpenTelemetryExtra":true /* "OpenTelemetry" */}
+            """, "/appsettings.json", catalog.AppSettingsKeys));
+    }
+
+    [Fact]
     public void RecognizesPipelineYamlByFilename()
     {
         Assert.True(TechnologyAnalysis.IsPipelineYaml("/build/azure-pipelines-ci.yaml"));
@@ -163,6 +189,23 @@ public sealed class RepositoryTechnologyTests
         Assert.Equal(2, row.Technologies.Single(match => match.Name == "OpenTelemetry").Packages.Count);
         Assert.Equal("8.4.1", Assert.Single(row.Technologies.Single(match => match.Name == "MassTransit").Packages).Version);
         Assert.Equal("/Directory.Packages.props", Assert.Single(row.Technologies.Single(match => match.Name == "MassTransit").Packages).Path);
+    }
+
+    [Fact]
+    public async Task CollectsAppSettingsOnlyOnDefaultBranchWithinFileLimit()
+    {
+        using var handler = new TechnologyFixture(true) { HasAppSettings = true };
+        using var http = new HttpClient(handler);
+        var client = new AzureDevOpsClient(http, Options.Create(new AzureDevOpsOptions
+        {
+            Organization = "org", Project = "project", ExcludedRepositories = ["excluded"]
+        }));
+        var row = Assert.Single(await client.LoadTechnology(new() { MaxAppSettingsPerRepository = 1 }, Now, default));
+        Assert.True(row.ManifestIncomplete);
+        var evidence = Assert.Single(row.Technologies.Single(match => match.Name == "OpenTelemetry").Packages,
+            declaration => declaration.Ecosystem == "appsettings");
+        Assert.Equal("/src/AppSettings.Production.JSON", evidence.Path);
+        Assert.Null(evidence.Version);
     }
 
     [Theory]
@@ -234,6 +277,7 @@ public sealed class RepositoryTechnologyTests
         public string? ReleaseTasks { get; init; }
         public bool HasDockerfile { get; init; }
         public bool HasK8sDirectory { get; init; }
+        public bool HasAppSettings { get; init; }
         public HttpStatusCode? TaskGroupError { get; init; }
         public int Listings { get; private set; }
         public int ReleaseDetails { get; private set; }
@@ -254,6 +298,7 @@ public sealed class RepositoryTechnologyTests
             if (parameters.ContainsKey("path"))
             {
                 Assert.Equal("true", parameters["download"]);
+                Assert.Equal("main", parameters["versionDescriptor.version"]);
                 Assert.Equal("application/octet-stream", Assert.Single(request.Headers.Accept).MediaType);
             }
             var payload = uri.AbsolutePath.Split("/_apis/")[1] switch
@@ -288,6 +333,8 @@ public sealed class RepositoryTechnologyTests
                     "/Directory.Packages.props" => """<Project><ItemGroup><PackageVersion Include="MassTransit" Version="8.4.1" /></ItemGroup></Project>""",
                     "/Angular/package.json" => """{"dependencies":{"@angular/core":"^21.0.0"},"devDependencies":{"@opentelemetry/api":"^1.9.0"}}""",
                     "/Angular/package-lock.json" => """{"packages":{"node_modules/@angular/core":{"version":"21.2.4"}}}""",
+                    "/sub/other.csproj" => "<Project />",
+                    "/src/AppSettings.Production.JSON" => """{"Diagnostics": {"OpenTelemetry": {},},}""",
                     "/src/Dockerfile.prod" => "FROM mcr.microsoft.com/dotnet/aspnet:10.0",
                     _ => throw new InvalidOperationException(uri.PathAndQuery)
                 },
@@ -303,11 +350,13 @@ public sealed class RepositoryTechnologyTests
             var pipelinePath = yamlDefinition ? "/ci/custom.yml" : "/azure-pipelines-api.yml";
             var dockerfile = HasDockerfile ? """,{"path":"/src/Dockerfile.prod"}""" : "";
             var k8s = HasK8sDirectory ? """{"path":"/infra/K8s","gitObjectType":"tree"}""" : """{"path":"/infra/k8s"}""";
+            var appSettings = HasAppSettings
+                ? """,{"path":"/src/AppSettings.Production.JSON"},{"path":"/src/api/appsettings.json"},{"path":"/appsettings.not-json"}""" : "";
             return $$"""
                 {"value":[{"path":"/api.csproj"},{"path":"/sub/other.csproj"},{"path":"/Angular","isFolder":true},
                 {"path":"/Angular/package.json"},{"path":"/Angular/package-lock.json"},{"path":"/another/package.json"},
                 {"path":"{{pipelinePath}}"},{{k8s}},{"path":"/deploy/workload.yaml"},{"path":"/charts/Chart.yaml"},
-                {"path":"/compose.yml"},{"path":"/Directory.Packages.props"}{{dockerfile}}]}
+                {"path":"/compose.yml"},{"path":"/Directory.Packages.props"}{{dockerfile}}{{appSettings}}]}
                 """;
         }
 

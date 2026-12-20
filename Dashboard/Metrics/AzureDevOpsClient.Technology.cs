@@ -71,8 +71,12 @@ public sealed partial class AzureDevOpsClient
                 && (SameId(name, "global.json") || SameId(name, "Directory.Build.props") || SameId(name, "Directory.Packages.props")
                     || TechnologyAnalysis.IsDockerfile(path)
                     || SameId(name, "package.json") && IsAngularManifest(path))).ToArray();
-            incomplete = projects.Length > settings.MaxProjectsPerRepository || manifests.Length > settings.MaxOtherManifestsPerRepository;
-            foreach (var path in projects.Take(settings.MaxProjectsPerRepository).Concat(manifests.Take(settings.MaxOtherManifestsPerRepository)))
+            var appSettings = catalog.AppSettingsKeys.Count == 0 ? [] :
+                ordered.Where(path => TechnologyAnalysis.IsAppSettings(Path.GetFileName(path))).ToArray();
+            incomplete = projects.Length > settings.MaxProjectsPerRepository || manifests.Length > settings.MaxOtherManifestsPerRepository
+                || appSettings.Length > settings.MaxAppSettingsPerRepository;
+            foreach (var path in projects.Take(settings.MaxProjectsPerRepository).Concat(manifests.Take(settings.MaxOtherManifestsPerRepository))
+                .Concat(appSettings.Take(settings.MaxAppSettingsPerRepository)))
             {
                 if (await ReadManifest(repo, path, settings.MaxManifestBytes, token) is not { } content)
                 {
@@ -89,6 +93,8 @@ public sealed partial class AzureDevOpsClient
                     }
                     else if (TechnologyAnalysis.IsDockerfile(path))
                         images.UnionWith(TechnologyAnalysis.Images(content));
+                    else if (TechnologyAnalysis.IsAppSettings(name))
+                        packages.AddRange(TechnologyAnalysis.AppSettingsDeclarations(content, path, catalog.AppSettingsKeys));
                     else if (SameId(name, "package.json"))
                     {
                         using var manifest = JsonDocument.Parse(content);

@@ -45,7 +45,7 @@ internal sealed record MetricHelp(string Label, string Description)
         "technologyAngular" => new("Versões Angular", "Lê a faixa de @angular/core no package.json da raiz e das pastas Frontend configuradas. Quando encontra uma versão resolvida no package-lock.json correspondente, mostra também essa versão."),
         "technologyPipelines" => new("Tipo de pipeline", "YAML: definição YAML ou arquivo azure-pipelines*.yml/yaml. Clássico: definição visual de build ou release clássico ligado a um build do repositório. Se ambos forem detectados, aparece YAML + Clássico. Sem pipeline indica que nenhum foi detectado."),
         "technologyHosting" => new("Hospedagem", "Cloud (Kubernetes) quando a branch padrão tem um Dockerfile e uma pasta k8s, ou quando um release clássico vinculado contém tarefa ativa de Kubernetes, inclusive em Task Groups. Sem sinal confirmado, aparece On-premise. O inventário não consulta a infraestrutura em execução."),
-        "technologyCatalog" => new("Tecnologias", "Encontra pacotes NuGet e npm declarados que correspondem ao catálogo configurado. Mostra as versões ou faixas escritas nos arquivos, não dependências transitivas nem uso em execução."),
+        "technologyCatalog" => new("Tecnologias", "Encontra pacotes NuGet, pacotes npm e chaves de appsettings que correspondem ao catálogo. Uma chave de configuração não informa a versão nem confirma uso em execução."),
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
     };
 }

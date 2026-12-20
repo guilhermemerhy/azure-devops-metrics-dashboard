@@ -12,6 +12,7 @@ public sealed class TechnologyOptions
     public int LookbackDays { get; set; } = 90;
     public int MaxProjectsPerRepository { get; set; } = 30;
     public int MaxOtherManifestsPerRepository { get; set; } = 20;
+    public int MaxAppSettingsPerRepository { get; set; } = 20;
     public int MaxManifestBytes { get; set; } = 2 * 1024 * 1024;
     public TechnologyCatalogEntry[] Catalog { get; set; } = [];
     internal string? CompactCatalog { get; set; }

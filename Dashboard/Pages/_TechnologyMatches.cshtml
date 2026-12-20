@@ -1,7 +1,8 @@
 @model IReadOnlyList<TechnologyMatch>
 @{
-    string Declaration(TechnologyPackage package) =>
-        $"{package.Ecosystem}:{package.Name} · {package.Version ?? "sem versão literal"} · {package.Path}";
+    string Declaration(TechnologyPackage package) => package.Ecosystem == "appsettings"
+        ? $"configuração {package.Name} · {package.Path}"
+        : $"{package.Ecosystem}:{package.Name} · {package.Version ?? "sem versão literal"} · {package.Path}";
 }
 @if (Model.Count == 0)
 {

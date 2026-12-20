@@ -77,6 +77,9 @@ public sealed class NewTabLinkTests
         Assert.DoesNotContain("data-sort=\"tecnologias\"", emptyTechnology);
         Assert.Contains("Nenhum repositório monitorado corresponde ao filtro.", WebUtility.HtmlDecode(emptyTechnology));
         var fullTechnology = await ReadFragment("/tecnologia?handler=Data&Repositorio=removed");
+        var configTechnology = WebUtility.HtmlDecode(await ReadFragment("/tecnologia?handler=Data&Repositorio=data-pipelines&Tecnologia=OpenTelemetry"));
+        Assert.Contains("configuração OpenTelemetry · /src/Data.Pipelines/appsettings.Production.json", configTechnology);
+        Assert.DoesNotContain("OpenTelemetry · sem versão", configTechnology);
         Assert.Contains("aria-label=\"net8.0\"", fullTechnology);
         Assert.DoesNotContain("technology-cards", fullTechnology);
         Assert.Equal(["Modelos de branch", "Tipos de pipeline", "Hospedagem", "Versões .NET", "Versões do Angular"],
