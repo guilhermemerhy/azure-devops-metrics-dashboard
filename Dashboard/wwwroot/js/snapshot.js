@@ -14,7 +14,16 @@
     async function poll() {
         try {
             endpoint.searchParams.set("version", version);
-            const response = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+            const useBody = window.filterPreferences?.usesRepositoryBody === true;
+            const request = useBody
+                ? {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ repositories: window.filterPreferences.getRepositories() }),
+                    signal: AbortSignal.timeout(15000)
+                }
+                : { signal: AbortSignal.timeout(15000) };
+            const response = await fetch(endpoint, request);
             if (!response.ok) throw Error(response.status);
             const state = response.headers.get("X-Snapshot-State");
             const updated = response.headers.get("X-Snapshot-Updated");

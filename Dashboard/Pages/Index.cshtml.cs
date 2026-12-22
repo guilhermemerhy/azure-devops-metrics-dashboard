@@ -27,6 +27,7 @@ public sealed record DeliveryPage(int Number, int Size, int Total)
 
 public sealed record DeliveryPager(DeliveryPage Page, string Label, Func<int, int, string> Url);
 
+[IgnoreAntiforgeryToken]
 public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOptions<AzureDevOpsOptions> options,
     IOptions<PullRequestGoalOptions> goalOptions, IOptions<PullRequestFlowOptions> flowOptions) : PageModel
 {
@@ -63,6 +64,13 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
     public bool Loading { get; private set; }
 
     public void OnGet() => Initialize(out _, out _);
+
+    public Task<IActionResult> OnPostDataAsync(string? version, [FromBody] RepositoryFilterPayload? payload)
+    {
+        if (payload?.Repositories is { } repositories)
+            Repositorio = repositories;
+        return OnGetDataAsync(version);
+    }
 
     public async Task<IActionResult> OnGetDataAsync(string? version)
     {

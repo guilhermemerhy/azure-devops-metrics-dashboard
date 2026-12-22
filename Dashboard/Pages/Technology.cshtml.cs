@@ -11,6 +11,7 @@ public sealed record TechnologyDistribution(string Name, string Title, Technolog
     public TechnologyBar? Active => Values.FirstOrDefault(bar => bar.Active);
 }
 
+[IgnoreAntiforgeryToken]
 public sealed class TechnologyModel(BackgroundMetrics source, IOptions<AzureDevOpsOptions> azure,
     IOptions<TechnologyOptions> options) : PageModel
 {
@@ -44,6 +45,13 @@ public sealed class TechnologyModel(BackgroundMetrics source, IOptions<AzureDevO
     {
         ValidateTechnologyFilter();
         source.Technology();
+    }
+
+    public Task<IActionResult> OnPostDataAsync(string? version, [FromBody] RepositoryFilterPayload? payload)
+    {
+        if (payload?.Repositories is { } repositories)
+            Repositorio = repositories;
+        return OnGetDataAsync(version);
     }
 
     public async Task<IActionResult> OnGetDataAsync(string? version)
@@ -105,7 +113,8 @@ public sealed class TechnologyModel(BackgroundMetrics source, IOptions<AzureDevO
     private string ChartUrl(string name, string? value)
     {
         var parameters = new List<KeyValuePair<string, string?>> { new("ordemTecnologia", OrdemTecnologia ?? "") };
-        parameters.AddRange(Repositorio.Select(id => new KeyValuePair<string, string?>("Repositorio", id)));
+        if (Request.Query.ContainsKey(nameof(Repositorio)))
+            parameters.AddRange(Repositorio.Select(id => new KeyValuePair<string, string?>("Repositorio", id)));
         parameters.AddRange(Tecnologia.Select(technology => new KeyValuePair<string, string?>("Tecnologia", technology)));
         parameters.AddRange(chartFilters.Where(filter => filter.Key != name)
             .Select(filter => new KeyValuePair<string, string?>(filter.Key, filter.Value)));
