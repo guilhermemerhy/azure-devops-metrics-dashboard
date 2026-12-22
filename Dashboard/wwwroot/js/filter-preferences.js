@@ -55,20 +55,24 @@
     }
 
     function setRepositories(ids) {
-        if (!usesRepositoryBody) return;
+        if (!usesRepositoryBody) return false;
         const clean = [...new Set((ids ?? []).filter(id => typeof id === "string" && id.length > 0))];
         fallbackRepositories = clean;
+        let persisted = false;
         try {
             sessionStorage.setItem(repoKey, JSON.stringify(clean));
+            persisted = true;
         } catch {
             // Storage may be unavailable in the browser.
         }
         try {
             if (clean.length) localStorage.setItem(repoKey, JSON.stringify(clean));
             else localStorage.removeItem(repoKey);
+            persisted = true;
         } catch {
             // Storage may be unavailable in the browser.
         }
+        return persisted;
     }
 
     function save(url) {
@@ -101,11 +105,12 @@
             .map(([, value]) => value)
             .filter(Boolean);
         if (queryRepos.length) {
-            setRepositories(queryRepos);
-            for (const name of [...url.searchParams.keys()]) {
-                if (name.toLowerCase() === "repositorio") url.searchParams.delete(name);
+            if (setRepositories(queryRepos)) {
+                for (const name of [...url.searchParams.keys()]) {
+                    if (name.toLowerCase() === "repositorio") url.searchParams.delete(name);
+                }
+                history.replaceState(history.state, "", url);
             }
-            history.replaceState(history.state, "", url);
         } else if (readStorage(sessionStorage, repoKey) === null) {
             const sharedRaw = readStorage(localStorage, repoKey);
             let initial = [];

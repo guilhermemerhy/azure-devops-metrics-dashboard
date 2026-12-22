@@ -81,8 +81,7 @@ function renderPicker(prefix, signal) {
             const chosen = options.filter(option => option.querySelector("input").checked)
                 .map(option => option.querySelector("input").value);
             const selected = options.length > 1 && chosen.length === options.length ? [] : chosen;
-            if (window.filterPreferences?.usesRepositoryBody) {
-                window.filterPreferences.setRepositories(selected);
+            if (window.filterPreferences?.usesRepositoryBody && window.filterPreferences.setRepositories(selected)) {
                 for (const input of form.querySelectorAll('input[name="Repositorio"]')) input.disabled = true;
             } else if (options.length > 1 && chosen.length === options.length) {
                 for (const option of options) option.querySelector("input").checked = false;
