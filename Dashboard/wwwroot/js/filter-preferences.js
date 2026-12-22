@@ -25,6 +25,13 @@
         return Array.isArray(parsed) ? parsed.filter(id => typeof id === "string" && id.length > 0) : [];
     }
 
+    function extractRepositories(params) {
+        return [...params.entries()]
+            .filter(([name]) => name.toLowerCase() === "repositorio")
+            .map(([, value]) => value)
+            .filter(Boolean);
+    }
+
     function readStorage(storage, storageKey) {
         try {
             return storage.getItem(storageKey);
@@ -100,10 +107,7 @@
 
     const url = new URL(location.href);
     if (usesRepositoryBody) {
-        const queryRepos = [...url.searchParams.entries()]
-            .filter(([name]) => name.toLowerCase() === "repositorio")
-            .map(([, value]) => value)
-            .filter(Boolean);
+        const queryRepos = extractRepositories(url.searchParams);
         if (queryRepos.length) {
             if (setRepositories(queryRepos)) {
                 for (const name of [...url.searchParams.keys()]) {
@@ -119,6 +123,23 @@
                     initial = parseRepositories(sharedRaw);
                 } catch {
                     initial = [];
+                }
+            } else {
+                const legacyRaw = readStorage(localStorage, key);
+                if (legacyRaw) {
+                    const legacyParams = new URLSearchParams(legacyRaw);
+                    const legacyRepos = extractRepositories(legacyParams);
+                    if (legacyRepos.length) {
+                        initial = legacyRepos;
+                        setRepositories(legacyRepos);
+                        const cleaned = filters(legacyParams).toString();
+                        try {
+                            if (cleaned) localStorage.setItem(key, cleaned);
+                            else localStorage.removeItem(key);
+                        } catch {
+                            // Storage may be unavailable in the browser.
+                        }
+                    }
                 }
             }
             try {
