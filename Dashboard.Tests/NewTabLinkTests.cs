@@ -120,6 +120,16 @@ public sealed class NewTabLinkTests
         Assert.Contains("Todos os repositórios", WebUtility.HtmlDecode(allSelectedRepos));
         Assert.DoesNotContain("Repositorio=commerce", allSelectedRepos);
 
+        var postTechnology = await PostFragment("/tecnologia?handler=Data", ["commerce", "catalogo"]);
+        Assert.Equal(["catalogo", "commerce"], TechRows(postTechnology));
+        Assert.Contains("Stack por repositório (2 de 6)", WebUtility.HtmlDecode(postTechnology));
+        Assert.Contains("2 repositórios selecionados", WebUtility.HtmlDecode(postTechnology));
+        Assert.DoesNotContain("Repositorio=commerce", postTechnology);
+
+        var postDashboard = await PostFragment("/?handler=Data&Inicio=2025-01-01&Fim=2025-12-31&Agrupamento=mes&Camada=Backend", ["commerce", "catalogo"]);
+        Assert.Contains("2 repositórios selecionados", WebUtility.HtmlDecode(postDashboard));
+        Assert.DoesNotContain("Repositorio=commerce", DeliveryList(postDashboard, "deployment-list-title"));
+
         static IEnumerable<string> TechRows(string html) =>
             Regex.Matches(html, """<th scope="row" data-sort-value="([^"]+)">""").Select(match => match.Groups[1].Value);
 
@@ -157,6 +167,25 @@ public sealed class NewTabLinkTests
 
         static string DeliveryList(string html, string id) =>
             WebUtility.HtmlDecode(Regex.Match(html, $@"id=""{id}""[\s\S]*?</article>").Value);
+
+        async Task<string> PostFragment(string path, string[] repositories)
+        {
+            var body = JsonSerializer.Serialize(new { repositories });
+            while (true)
+            {
+                using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+                using var response = await client.PostAsync(path, content, timeout.Token);
+                if (response.StatusCode == HttpStatusCode.Accepted)
+                {
+                    await Task.Delay(20, timeout.Token);
+                    continue;
+                }
+
+                response.EnsureSuccessStatusCode();
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+                return json.RootElement.GetProperty("html").GetString()!;
+            }
+        }
 
         async Task<string> ReadFragment(string path)
         {
