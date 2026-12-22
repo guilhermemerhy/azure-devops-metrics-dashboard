@@ -55,6 +55,36 @@ public sealed class BackgroundMetricsTests
     }
 
     [Fact]
+    public async Task TechnologyRefreshesEveryHourByDefault()
+    {
+        var clock = new TestClock();
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var options = new TechnologyOptions();
+        Assert.Equal(1, options.RefreshHours);
+        using var background = new BackgroundMetrics(services.GetRequiredService<IServiceScopeFactory>(),
+            memory, clock, Options.Create(new AzureDevOpsOptions { DemoMode = true }), Options.Create(new FeatureFlagsOptions()),
+            NullLogger<BackgroundMetrics>.Instance, Options.Create(options));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Snapshot<RepositoryTechnology[]> first;
+        while ((first = background.Technology()).Refreshing)
+            await Task.Delay(10, deadline.Token);
+        Assert.NotNull(first.Data);
+        Assert.Equal(clock.GetUtcNow(), first.Updated);
+
+        clock.Now = clock.Now.AddMinutes(59);
+        var cached = background.Technology();
+        Assert.False(cached.Refreshing);
+        Assert.Equal(first.Updated, cached.Updated);
+
+        clock.Now = clock.Now.AddMinutes(1);
+        Snapshot<RepositoryTechnology[]> refreshed;
+        while ((refreshed = background.Technology()).Refreshing || refreshed.Version == first.Version)
+            await Task.Delay(10, deadline.Token);
+        Assert.Equal(clock.GetUtcNow(), refreshed.Updated);
+    }
+
+    [Fact]
     public void SnapshotPollingDistinguishesColdNewAndUnchangedResults()
     {
         var page = new IndexModel(null!, TimeProvider.System, Options.Create(new AzureDevOpsOptions()),

@@ -8,7 +8,7 @@ namespace Dashboard.Metrics;
 
 public sealed class TechnologyOptions
 {
-    public int RefreshHours { get; set; } = 6;
+    public int RefreshHours { get; set; } = 1;
     public int LookbackDays { get; set; } = 90;
     public int MaxProjectsPerRepository { get; set; } = 30;
     public int MaxOtherManifestsPerRepository { get; set; } = 20;

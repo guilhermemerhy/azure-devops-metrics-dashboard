@@ -114,6 +114,11 @@ public sealed class NewTabLinkTests
         var conflictingFacets = await ReadFragment("/tecnologia?handler=Data&ModeloBranch=GitFlow&VersaoDotNet=net10.0");
         Assert.Empty(TechRows(conflictingFacets));
         Assert.Contains("""class="technology-filter-chips""", conflictingFacets);
+        var allSelectedRepos = await ReadFragment("/tecnologia?handler=Data&Repositorio=commerce&Repositorio=catalogo&Repositorio=portal&Repositorio=infra-platform&Repositorio=shared-libs&Repositorio=data-pipelines");
+        Assert.Equal(6, TechRows(allSelectedRepos).Count());
+        Assert.Contains("Stack por repositório (6)", WebUtility.HtmlDecode(allSelectedRepos));
+        Assert.Contains("Todos os repositórios", WebUtility.HtmlDecode(allSelectedRepos));
+        Assert.DoesNotContain("Repositorio=commerce", allSelectedRepos);
 
         static IEnumerable<string> TechRows(string html) =>
             Regex.Matches(html, """<th scope="row" data-sort-value="([^"]+)">""").Select(match => match.Groups[1].Value);
