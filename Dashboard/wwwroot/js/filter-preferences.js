@@ -20,20 +20,49 @@
         return query;
     }
 
+    function parseRepositories(raw) {
+        const parsed = JSON.parse(raw ?? "[]");
+        return Array.isArray(parsed) ? parsed.filter(id => typeof id === "string" && id.length > 0) : [];
+    }
+
+    function readStorage(storage, storageKey) {
+        try {
+            return storage.getItem(storageKey);
+        } catch {
+            return null;
+        }
+    }
+
     function getRepositories() {
         if (!usesRepositoryBody) return [];
-        try {
-            const parsed = JSON.parse(localStorage.getItem(repoKey) ?? "[]");
-            return Array.isArray(parsed) ? parsed.filter(id => typeof id === "string" && id.length > 0) : [];
-        } catch {
-            return fallbackRepositories;
+        const tabRaw = readStorage(sessionStorage, repoKey);
+        if (tabRaw !== null) {
+            try {
+                return parseRepositories(tabRaw);
+            } catch {
+                // Ignore malformed storage data.
+            }
         }
+        const sharedRaw = readStorage(localStorage, repoKey);
+        if (sharedRaw !== null) {
+            try {
+                return parseRepositories(sharedRaw);
+            } catch {
+                // Ignore malformed storage data.
+            }
+        }
+        return fallbackRepositories;
     }
 
     function setRepositories(ids) {
         if (!usesRepositoryBody) return;
         const clean = [...new Set((ids ?? []).filter(id => typeof id === "string" && id.length > 0))];
         fallbackRepositories = clean;
+        try {
+            sessionStorage.setItem(repoKey, JSON.stringify(clean));
+        } catch {
+            // Storage may be unavailable in the browser.
+        }
         try {
             if (clean.length) localStorage.setItem(repoKey, JSON.stringify(clean));
             else localStorage.removeItem(repoKey);
@@ -77,6 +106,21 @@
                 if (name.toLowerCase() === "repositorio") url.searchParams.delete(name);
             }
             history.replaceState(history.state, "", url);
+        } else if (readStorage(sessionStorage, repoKey) === null) {
+            const sharedRaw = readStorage(localStorage, repoKey);
+            let initial = [];
+            if (sharedRaw !== null) {
+                try {
+                    initial = parseRepositories(sharedRaw);
+                } catch {
+                    initial = [];
+                }
+            }
+            try {
+                sessionStorage.setItem(repoKey, JSON.stringify(initial));
+            } catch {
+                // Storage may be unavailable in the browser.
+            }
         }
     }
     const explicit = filters(url.searchParams).size > 0;
