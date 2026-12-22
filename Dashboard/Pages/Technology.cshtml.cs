@@ -55,7 +55,7 @@ public sealed class TechnologyModel(BackgroundMetrics source, IOptions<AzureDevO
         Repositories = snapshot.Data!.OrderBy(repo => repo.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         var available = Repositories.Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Repositorio = Repositorio.Where(available.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (available.Count > 0 && Repositorio.Length == available.Count)
+        if (available.Count > 1 && Repositorio.Length == available.Count)
             Repositorio = [];
         ValidateTechnologyFilter();
         SetCharts(Repositories);

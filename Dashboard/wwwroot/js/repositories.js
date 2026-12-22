@@ -79,7 +79,7 @@ function renderPicker(prefix, signal) {
     if (prefix === "repo" && form) {
         form.addEventListener("submit", () => {
             const chosen = options.filter(option => option.querySelector("input").checked);
-            if (options.length > 0 && chosen.length === options.length) {
+            if (options.length > 1 && chosen.length === options.length) {
                 for (const option of options) option.querySelector("input").checked = false;
             }
         }, { signal });
