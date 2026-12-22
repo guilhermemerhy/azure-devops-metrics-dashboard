@@ -77,11 +77,10 @@ public sealed class IndexModel(BackgroundMetrics source, TimeProvider clock, IOp
         SetRepositories(data.Repositories);
         var available = Repositories.Select(repo => repo.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ignoredRepositories = !query!.RepositoryIds.IsSubsetOf(available);
-        if (ignoredRepositories)
-        {
-            Repositorio = Repositorio.Where(available.Contains).ToArray();
-            query = query with { RepositoryIds = Repositorio.ToHashSet(StringComparer.OrdinalIgnoreCase) };
-        }
+        Repositorio = Repositorio.Where(available.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (available.Count > 0 && Repositorio.Length == available.Count)
+            Repositorio = [];
+        query = query with { RepositoryIds = Repositorio.ToHashSet(StringComparer.OrdinalIgnoreCase) };
         SetMetrics(data, query, layer);
         ProductionAvailable = data.ProductionEnvironmentFound;
         if (!data.ProductionEnvironmentFound)

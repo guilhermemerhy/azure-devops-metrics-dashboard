@@ -75,6 +75,15 @@ function renderPicker(prefix, signal) {
         picker.closest("form").dataset.editing = "true";
         updateSummary();
     });
+    const form = picker.closest("form");
+    if (prefix === "repo" && form) {
+        form.addEventListener("submit", () => {
+            const chosen = options.filter(option => option.querySelector("input").checked);
+            if (options.length > 0 && chosen.length === options.length) {
+                for (const option of options) option.querySelector("input").checked = false;
+            }
+        }, { signal });
+    }
     updateSummary();
     filter();
 }
