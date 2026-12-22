@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 namespace Dashboard.Pages;
 
 public sealed record TechnologyBar(string Label, int Count, string Url, bool Active);
-public sealed record TechnologyDistribution(string Name, string Title, TechnologyBar[] Values, int Total)
+public sealed record TechnologyDistribution(string Name, string Title, TechnologyBar[] Values, int Total, string? Help)
 {
     public TechnologyBar? Active => Values.FirstOrDefault(bar => bar.Active);
 }
@@ -15,15 +15,15 @@ public sealed class TechnologyModel(BackgroundMetrics source, IOptions<AzureDevO
     IOptions<TechnologyOptions> options) : PageModel
 {
     private sealed record Facet(string Name, string Title, Func<RepositoryTechnology, IEnumerable<string>> Labels,
-        string[]? Categories = null);
+        string[]? Categories = null, string? Help = null);
 
     private static readonly Facet[] Facets =
     [
         new("ModeloBranch", "Modelos de branch", repo => [BranchLabel(repo.Branching.Model)],
-            [BranchLabel(BranchingModel.GitFlow), BranchLabel(BranchingModel.TrunkBased), BranchLabel(BranchingModel.Undefined)]),
+            [BranchLabel(BranchingModel.GitFlow), BranchLabel(BranchingModel.TrunkBased), BranchLabel(BranchingModel.Undefined)], "technologyBranching"),
         new("TipoPipeline", "Tipos de pipeline", repo => [PipelineLabel(repo.Delivery.Pipelines)],
-            Enum.GetValues<PipelineType>().Select(PipelineLabel).ToArray()),
-        new("Hospedagem", "Hospedagem", repo => [HostingLabel(repo.Delivery.Kubernetes)], [HostingLabel(true), HostingLabel(false)]),
+            Enum.GetValues<PipelineType>().Select(PipelineLabel).ToArray(), "technologyPipelines"),
+        new("Hospedagem", "Hospedagem", repo => [HostingLabel(repo.Delivery.Kubernetes)], [HostingLabel(true), HostingLabel(false)], "technologyHosting"),
         new("VersaoDotNet", "Versões .NET", repo => repo.Frameworks.Select(version => version.Value)),
         new("VersaoAngular", "Versões do Angular", repo => repo.Angular.Select(version => version.Value))
     ];
@@ -93,7 +93,7 @@ public sealed class TechnologyModel(BackgroundMetrics source, IOptions<AzureDevO
                 var isActive = LabelsComparer.Equals(label, active);
                 return new TechnologyBar(label, counts.GetValueOrDefault(label), ChartUrl(facet.Name, isActive ? null : label), isActive);
             }).ToArray();
-            return new TechnologyDistribution(facet.Name, facet.Title, bars, Math.Max(1, rows.Length));
+            return new TechnologyDistribution(facet.Name, facet.Title, bars, Math.Max(1, rows.Length), facet.Help);
         }).ToArray();
     }
 

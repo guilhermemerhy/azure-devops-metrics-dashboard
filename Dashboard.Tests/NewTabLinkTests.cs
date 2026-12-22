@@ -82,9 +82,18 @@ public sealed class NewTabLinkTests
         Assert.DoesNotContain("OpenTelemetry · sem versão", configTechnology);
         Assert.Contains("aria-label=\"net8.0\"", fullTechnology);
         Assert.DoesNotContain("technology-cards", fullTechnology);
+        var chartHeadings = Regex.Matches(fullTechnology, """<div class="chart-heading">\s*<h2>(.*?)</h2>""", RegexOptions.Singleline);
         Assert.Equal(["Modelos de branch", "Tipos de pipeline", "Hospedagem", "Versões .NET", "Versões do Angular"],
-            Regex.Matches(fullTechnology, """<div class="chart-heading"><h2>([^<]+)</h2>""")
-                .Select(match => WebUtility.HtmlDecode(match.Groups[1].Value)));
+            chartHeadings.Select(match => WebUtility.HtmlDecode(match.Groups[1].Value.Split('<')[0].Trim())));
+        var chartHelp = new[] { "release/*", "artefato de build", "HelmDeploy" };
+        for (var i = 0; i < chartHelp.Length; i++)
+        {
+            var heading = chartHeadings[i].Value;
+            var tooltipId = Regex.Match(heading, "aria-describedby=\"([^\"]+)\"").Groups[1].Value;
+            Assert.NotEmpty(tooltipId);
+            Assert.Contains($"id=\"{tooltipId}\" class=\"metric-tooltip\" role=\"tooltip\"", heading);
+            Assert.Contains(chartHelp[i], WebUtility.HtmlDecode(heading));
+        }
         Assert.Equal(["GitFlow", "Trunk-based", "Indefinido"],
             Regex.Matches(fullTechnology, """<meter[^>]+aria-label="(GitFlow|Trunk-based|Indefinido)"[^>]*>""")
                 .Select(match => match.Groups[1].Value));

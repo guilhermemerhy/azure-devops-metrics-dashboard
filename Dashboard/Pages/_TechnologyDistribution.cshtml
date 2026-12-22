@@ -1,6 +1,15 @@
 @model TechnologyDistribution
 <article class="panel chart-panel">
-    <div class="chart-heading"><h2>@Model.Title</h2><p>Repositórios por categoria</p></div>
+    <div class="chart-heading">
+        <h2>
+            @Model.Title
+            @if (Model.Help is { } help)
+            {
+                <partial name="_MetricHelp" model="help" />
+            }
+        </h2>
+        <p>Repositórios por categoria</p>
+    </div>
     @if (Model.Values.Length == 0)
     {
         <p class="chart-empty">Nenhuma versão identificada no filtro.</p>
