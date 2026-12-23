@@ -1,0 +1,37 @@
+@{
+    string Duration(int hours) => hours > 24 && hours % 24 == 0 ? $"{hours / 24} dias" : $"{hours} h";
+    var rows = new[]
+    {
+        ("Frequência de deploy", "1/dia", $"1 a cada {DoraDeployments.HighFrequencyDays} dias", $"1 a cada {DoraDeployments.MediumFrequencyDays} dias", "≥", "<"),
+        ("Lead time de mudanças (mediana)", Duration(DoraDeployments.EliteLeadHours),
+            Duration(DoraDeployments.HighLeadHours), Duration(DoraDeployments.MediumLeadHours), "<", "≥"),
+        ("Taxa de falha de mudanças", $"{DoraDeployments.EliteFailurePercent}%", $"{DoraDeployments.HighFailurePercent}%",
+            $"{DoraDeployments.MediumFailurePercent}%", "≤", ">"),
+        ("Tempo de recuperação (MTTR)", Duration(DoraDeployments.EliteRecoveryHours),
+            Duration(DoraDeployments.HighRecoveryHours), Duration(DoraDeployments.MediumRecoveryHours), "<", "≥")
+    };
+}
+<details id="dora-levels" class="panel dora-levels" data-snapshot-preserve>
+    <summary id="dora-levels-title">O que significam os níveis DORA?</summary>
+    <p>Elite, Alta, Média e Baixa são faixas de desempenho por métrica, da mais favorável para a menos favorável. São referências do dashboard inspiradas na pesquisa DORA, não metas nem uma classificação oficial do time.</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Faixas de desempenho por métrica DORA">
+        <table aria-labelledby="dora-levels-title">
+            <thead>
+                <tr><th scope="col">Métrica</th><th scope="col">Elite</th><th scope="col">Alta</th><th scope="col">Média</th><th scope="col">Baixa</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var (metric, elite, high, medium, qualifies, outside) in rows)
+                {
+                    <tr>
+                        <th scope="row">@metric</th>
+                        <td>@qualifies @elite</td>
+                        <td>@qualifies @high e @outside @elite</td>
+                        <td>@qualifies @medium e @outside @high</td>
+                        <td>@outside @medium</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <p><strong>Sem dados:</strong> a métrica não pôde ser calculada no recorte selecionado.</p>
+</details>

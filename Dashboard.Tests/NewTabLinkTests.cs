@@ -48,7 +48,15 @@ public sealed class NewTabLinkTests
         Assert.Contains("name=\"demanda\"", flags);
         Assert.Contains("id=\"flag-demand-clear\"", flags);
         CheckFilterPreferences(catalog, "technology", "/tecnologia");
-        CheckLinks(await ReadFragment("/?handler=Data"), client.BaseAddress, "href=\"#aprovacoes-prd\"");
+        var dashboardFragment = await ReadFragment("/?handler=Data");
+        CheckLinks(dashboardFragment, client.BaseAddress, "href=\"#aprovacoes-prd\"");
+        var doraLevels = WebUtility.HtmlDecode(Regex.Match(dashboardFragment, """<details id="dora-levels"[^>]*>[\s\S]*?</details>""").Value);
+        Assert.Contains("O que significam os níveis DORA?", doraLevels);
+        Assert.Contains("<td>≥ 1 a cada 7 dias e < 1/dia</td>", doraLevels);
+        Assert.Contains("<td>< 30 dias e ≥ 7 dias</td>", doraLevels);
+        Assert.Contains("<td>≤ 5%</td>", doraLevels);
+        Assert.Contains("<td>> 15%</td>", doraLevels);
+        Assert.Contains("<td>< 24 h e ≥ 1 h</td>", doraLevels);
         var flagFragment = await ReadFragment("/feature-flags?handler=Data");
         CheckLinks(flagFragment, client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
         var relatedRow = Regex.Match(flagFragment, """data-sort-value="516"(?:(?!</tr>)[\s\S])*""").Value;

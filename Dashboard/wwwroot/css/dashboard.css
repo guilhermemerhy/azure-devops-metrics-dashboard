@@ -158,6 +158,13 @@ input, select { border: 1px solid #cdd9e9; border-radius: 7px; min-width: 0; wid
 .dora-level[data-level="Alta"] { background: #e6f6fc; color: #086684; }
 .dora-level[data-level="Média"] { background: #fff1db; color: #a25809; }
 .dora-level[data-level="Baixa"] { background: #fff0ee; color: #9c2621; }
+.dora-levels { margin-bottom: 12px; }
+.dora-levels summary { cursor: pointer; padding: 10px 14px; color: var(--blue); font-size: 13px; font-weight: 650; }
+.dora-levels summary + p { padding-top: 5px; }
+.dora-levels p { padding: 0 14px 10px; color: var(--muted); font-size: 13px; }
+.dora-levels table { text-align: left; }
+.dora-levels tbody tr:last-child > * { border-bottom: 1px solid var(--border); }
+.dora-levels .table-scroll { margin-bottom: 10px; border-radius: 0; }
 .goal-card { display: flex; flex-direction: column; padding: 16px; min-width: 0; }
 .goal-card h4 { font-size: 16px; }
 .goal-card p { color: var(--muted); font-size: 13px; margin-top: 4px; line-height: 1.4; }

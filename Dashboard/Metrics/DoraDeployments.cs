@@ -23,17 +23,23 @@ public static class DoraDeployments
         }
     }
 
+    internal const int HighFrequencyDays = 7, MediumFrequencyDays = 30;
+    internal const int EliteLeadHours = 24, HighLeadHours = 7 * 24, MediumLeadHours = 30 * 24;
+    internal const int EliteFailurePercent = 5, HighFailurePercent = 10, MediumFailurePercent = 15;
+    internal const int EliteRecoveryHours = 1, HighRecoveryHours = 24, MediumRecoveryHours = 7 * 24;
+
     public static string FrequencyLevel(double? perDay) => perDay switch
     {
-        null => "Sem dados", >= 1 => "Elite", >= 1d / 7 => "Alta", >= 1d / 30 => "Média", _ => "Baixa"
+        null => "Sem dados", >= 1 => "Elite", >= 1d / HighFrequencyDays => "Alta", >= 1d / MediumFrequencyDays => "Média", _ => "Baixa"
     };
 
-    public static string LeadTimeLevel(double? hours) => DurationLevel(hours, 24, 168, 720);
-    public static string RecoveryLevel(double? hours) => DurationLevel(hours, 1, 24, 168);
+    public static string LeadTimeLevel(double? hours) => DurationLevel(hours, EliteLeadHours, HighLeadHours, MediumLeadHours);
+    public static string RecoveryLevel(double? hours) => DurationLevel(hours, EliteRecoveryHours, HighRecoveryHours, MediumRecoveryHours);
 
     public static string FailureLevel(double? percent) => percent switch
     {
-        null => "Sem dados", <= 5 => "Elite", <= 10 => "Alta", <= 15 => "Média", _ => "Baixa"
+        null => "Sem dados", <= EliteFailurePercent => "Elite", <= HighFailurePercent => "Alta",
+        <= MediumFailurePercent => "Média", _ => "Baixa"
     };
 
     private static string DurationLevel(double? value, double elite, double high, double medium) => value switch
