@@ -30,6 +30,7 @@ document.addEventListener("flag-filters:change", ({ detail: filters }) => {
     const status = area.querySelector("#flag-debt-filter-status");
     const applied = new URLSearchParams();
     if (area.dataset.responsible) applied.set("responsavel", area.dataset.responsible);
+    if (area.dataset.demandName) applied.set("demanda", area.dataset.demandName);
     for (const id of JSON.parse(area.dataset.boards)) applied.append("board", id);
     if (filters === applied.toString()) {
         status.hidden = true;

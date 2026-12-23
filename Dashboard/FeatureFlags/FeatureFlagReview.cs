@@ -44,13 +44,17 @@ public interface IFeatureFlagSource
 public static class FeatureFlagReview
 {
     public static IEnumerable<FlagWorkItem> FilterDemands(IEnumerable<FlagWorkItem> demands, IReadOnlyList<FlagBoard>? boards,
-        IReadOnlyCollection<string> selectedBoardIds, string? responsible)
+        IReadOnlyCollection<string> selectedBoardIds, string? responsible, string? demandName = null)
     {
         var selected = (boards ?? []).Where(board => selectedBoardIds.Contains(board.Id, StringComparer.Ordinal)).ToArray();
         var term = responsible?.Trim();
+        var demandTerm = demandName?.Trim();
+        var hasId = int.TryParse(demandTerm, NumberStyles.None, CultureInfo.InvariantCulture, out var demandId);
         var comparison = CultureInfo.GetCultureInfo("pt-BR").CompareInfo;
         return demands.Where(item => (selected.Length == 0 || selected.Any(board => board.Matches(item.AreaPath)))
-            && (string.IsNullOrEmpty(term) || comparison.IndexOf(Assignee(item), term, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0));
+            && (string.IsNullOrEmpty(term) || comparison.IndexOf(Assignee(item), term, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0)
+            && (string.IsNullOrEmpty(demandTerm) || (hasId && item.Id == demandId)
+                || comparison.IndexOf(item.Title, demandTerm, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0));
     }
 
     public static string Assignee(FlagWorkItem demand) =>

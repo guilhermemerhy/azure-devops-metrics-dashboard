@@ -2,7 +2,7 @@
 @using System.Text.Json
 @model FeatureFlagsModel
 @{ var debt = Model.Debt!; }
-<div id="flag-debt" data-responsible="@Model.DebtResponsible" data-boards="@JsonSerializer.Serialize(Model.DebtBoards)">
+<div id="flag-debt" data-responsible="@Model.DebtResponsible" data-demand-name="@Model.DebtDemandName" data-boards="@JsonSerializer.Serialize(Model.DebtBoards)">
 <p id="flag-debt-filter-status" class="notice" role="status" hidden></p>
 <section class="overview" id="divida" aria-labelledby="debt-title">
     <div class="section-heading">

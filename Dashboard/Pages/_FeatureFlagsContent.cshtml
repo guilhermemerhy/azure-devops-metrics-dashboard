@@ -25,7 +25,14 @@
     }
 
     <div class="panel flag-filter" role="search" aria-label="Filtrar demandas de Feature Flags">
-        <div class="flag-assignee-filter">
+        <div class="flag-text-filter">
+            <label for="flag-demand-search">Nome da demanda</label>
+            <div class="flag-demand-search">
+                <input id="flag-demand-search" data-snapshot-preserve type="search" name="demanda" autocomplete="off" placeholder="Digite o título ou o ID…" aria-describedby="flag-filter-hint" />
+                <button id="flag-demand-clear" data-snapshot-preserve type="button" aria-label="Limpar busca por demanda" hidden>×</button>
+            </div>
+        </div>
+        <div class="flag-text-filter">
             <label for="flag-assignee">Responsável</label>
             <input id="flag-assignee" data-snapshot-preserve type="search" name="responsavel" autocomplete="off" placeholder="Digite o nome ou Não atribuído…" aria-describedby="flag-filter-hint" />
         </div>
@@ -91,7 +98,7 @@
                         {
                             var age = Model.Age(candidate.Demand);
                             <tr data-flag-boards="@Model.BoardIds(candidate.Demand)">
-                                <th scope="row" data-sort-value="@candidate.Demand.Id">
+                                <th scope="row" data-sort-value="@candidate.Demand.Id" data-flag-title="@candidate.Demand.Title">
                                     @if (candidate.Demand.Url is { } demandUrl)
                                     {
                                         <a href="@demandUrl" class="flag-work-item"><span>#@candidate.Demand.Id</span> @candidate.Demand.Title</a>
@@ -159,7 +166,7 @@
                         {
                             var age = Model.Age(demand);
                             <tr data-flag-boards="@Model.BoardIds(demand)">
-                                <th scope="row" data-sort-value="@demand.Id">
+                                <th scope="row" data-sort-value="@demand.Id" data-flag-title="@demand.Title">
                                     @if (demand.Url is { } demandUrl)
                                     {
                                         <a href="@demandUrl" class="flag-work-item"><span>#@demand.Id</span> @demand.Title</a>

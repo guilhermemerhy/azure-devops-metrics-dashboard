@@ -187,16 +187,19 @@ td { font-variant-numeric: tabular-nums; }
 .flags-rule h2 { font-size: 15px; }
 .flags-rule p { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .flag-filter { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 8px 20px; padding: 12px 16px; margin-top: 21px; }
-.flag-assignee-filter { display: grid; align-content: start; gap: 5px; }
-.flag-assignee-filter label, .flag-board-filter legend { font-size: 13px; font-weight: 680; }
-.flag-assignee-filter input { max-width: 360px; }
+.flag-text-filter { display: grid; align-content: start; gap: 5px; }
+.flag-text-filter label, .flag-board-filter legend { font-size: 13px; font-weight: 680; }
+.flag-text-filter input, .flag-demand-search { max-width: 360px; }
+.flag-demand-search { display: flex; gap: 5px; }
+.flag-demand-search input { flex: 1; min-width: 0; }
+.flag-demand-search input::-webkit-search-cancel-button { display: none; }
 .flag-filter p { font-size: 12px; color: var(--muted); }
 #flag-filter-hint { grid-column: 1 / -1; }
 .flag-board-filter { border: 0; min-width: 0; padding: 0; }
 .flag-board-filter legend { margin-bottom: 5px; }
 .flag-board-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 5px; font-size: 12px; color: var(--muted); }
-.flag-board-actions button { border: 1px solid var(--border); background: white; color: var(--blue); border-radius: 5px; padding: 4px 8px; font-weight: 650; }
-.flag-board-actions button:hover, .flag-board-actions button[aria-pressed="true"] { background: #edf3ff; }
+.flag-board-actions button, .flag-demand-search button { border: 1px solid var(--border); background: white; color: var(--blue); border-radius: 5px; padding: 4px 8px; font-weight: 650; }
+.flag-board-actions button:hover, .flag-board-actions button[aria-pressed="true"], .flag-demand-search button:hover { background: #edf3ff; }
 .flag-board-options { max-height: 110px; overflow: auto; }
 .flag-board-option:not([hidden]) { display: flex; gap: 8px; align-items: center; padding: 3px 4px; font-size: 13px; }
 .flag-board-option:hover { background: #edf3ff; }

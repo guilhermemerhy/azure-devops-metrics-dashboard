@@ -1,14 +1,19 @@
 (() => {
     const input = document.getElementById("flag-assignee");
+    const demandInput = document.getElementById("flag-demand-search");
+    const clearDemand = document.getElementById("flag-demand-clear");
     const normalize = value => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
     const format = new Intl.NumberFormat("pt-BR");
 
     let selectedBoards = new Set();
+    let demandName = "", demandTimer;
     const boardOptions = () => [...document.querySelectorAll(".flag-board-option")];
 
     function filterLists() {
         const responsible = input.value.trim();
         const search = normalize(responsible);
+        const title = normalize(demandName);
+        const demandId = /^\d+$/.test(demandName) ? Number(demandName) : null;
         const boards = new Set(boardOptions().map(option => option.firstElementChild.value)
             .filter(id => selectedBoards.has(id)));
         for (const section of document.querySelectorAll(".flag-panel")) {
@@ -19,7 +24,9 @@
             if (table) {
                 for (const assignee of table.querySelectorAll("[data-flag-assignee]")) {
                     const row = assignee.closest("tr");
+                    const demand = row.cells[0].dataset;
                     const matches = normalize(assignee.textContent).includes(search)
+                        && (!title || Number(demand.sortValue) === demandId || normalize(demand.flagTitle).includes(title))
                         && (!boards.size || row.dataset.flagBoards.split(",").some(id => boards.has(id)));
                     row.hidden = !matches;
                     if (matches) count++;
@@ -33,17 +40,42 @@
         }
         const filters = new URLSearchParams();
         if (responsible) filters.set(input.name, responsible);
+        if (demandName) filters.set(demandInput.name, demandName);
         for (const id of boards) filters.append("board", id);
         document.dispatchEvent(new CustomEvent("flag-filters:change", { detail: filters.toString() }));
     }
 
-    input.addEventListener("input", () => {
+    function saveSearch(field) {
         const url = new URL(window.location.href);
-        const search = input.value.trim();
-        if (search) url.searchParams.set(input.name, search);
-        else url.searchParams.delete(input.name);
+        const search = field.value.trim();
+        if (search) url.searchParams.set(field.name, search);
+        else url.searchParams.delete(field.name);
         window.filterPreferences.replace(url);
+    }
+
+    input.addEventListener("input", () => {
+        saveSearch(input);
         filterLists();
+    });
+
+    function applyDemandSearch() {
+        clearTimeout(demandTimer);
+        demandName = demandInput.value.trim();
+        saveSearch(demandInput);
+        filterLists();
+    }
+
+    demandInput.addEventListener("input", () => {
+        clearDemand.hidden = !demandInput.value;
+        clearTimeout(demandTimer);
+        demandTimer = setTimeout(applyDemandSearch, 180);
+    });
+
+    clearDemand.addEventListener("click", () => {
+        demandInput.value = "";
+        demandInput.focus();
+        clearDemand.hidden = true;
+        applyDemandSearch();
     });
 
     function renderBoards() {
@@ -98,8 +130,12 @@
     });
 
     function restoreSearch() {
+        clearTimeout(demandTimer);
         const query = new URLSearchParams(window.location.search);
         input.value = query.get(input.name) ?? "";
+        demandInput.value = query.get(demandInput.name) ?? "";
+        demandName = demandInput.value.trim();
+        clearDemand.hidden = !demandInput.value;
         selectedBoards = new Set(query.getAll("board"));
         renderBoards();
         filterLists();

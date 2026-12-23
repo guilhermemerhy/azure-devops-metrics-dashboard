@@ -31,6 +31,23 @@ public sealed class FlagDebtTests
     }
 
     [Fact]
+    public void FiltersByDemandTitleOrExactIdTogetherWithBoardAndResponsible()
+    {
+        FlagWorkItem Item(int id, string title, string area = "Platform", string owner = "Ana") =>
+            new(id, "Demand", title, "Active", null, null, null, null, owner, AreaPath: area);
+        var items = new[]
+        {
+            Item(516, "Painel de Operações"), Item(1516, "Painel de vendas"),
+            Item(517, "Operações internas", owner: "Bruno"), Item(518, "Operações externas", area: "Commerce")
+        };
+        FlagBoard[] boards = [new("platform", "Plataforma", [new("Platform", false)])];
+
+        Assert.Equal(516, Assert.Single(FeatureFlagReview.FilterDemands(items, boards, ["platform"], "ana", " OPERACOES ")).Id);
+        Assert.Equal(516, Assert.Single(FeatureFlagReview.FilterDemands(items, boards, ["platform"], null, "516")).Id);
+        Assert.Empty(FeatureFlagReview.FilterDemands(items, boards, ["platform"], "bruno", "516"));
+    }
+
+    [Fact]
     public void MeasuresAgesAndCarriesPriorBalanceIntoTheWeeklyTrend()
     {
         var now = new DateTimeOffset(2025, 3, 12, 0, 0, 0, TimeSpan.Zero);

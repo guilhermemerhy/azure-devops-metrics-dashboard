@@ -45,6 +45,8 @@ public sealed class NewTabLinkTests
         Assert.Contains("Stack tecnológico", WebUtility.HtmlDecode(catalog));
         CheckFilterPreferences(dashboard, "dashboard", "/");
         CheckFilterPreferences(flags, "flags", "/feature-flags");
+        Assert.Contains("name=\"demanda\"", flags);
+        Assert.Contains("id=\"flag-demand-clear\"", flags);
         CheckFilterPreferences(catalog, "technology", "/tecnologia");
         CheckLinks(await ReadFragment("/?handler=Data"), client.BaseAddress, "href=\"#aprovacoes-prd\"");
         var flagFragment = await ReadFragment("/feature-flags?handler=Data");
@@ -55,6 +57,10 @@ public sealed class NewTabLinkTests
         Assert.Contains("https://dev.azure.com/example/_workitems/edit/501", relatedRow);
         Assert.DoesNotContain("data-sort-value=\"516\"", flagFragment.Split("id=\"sem-pai\"")[1]);
         CheckLinks(await ReadFragment("/feature-flags?handler=Debt"), client.BaseAddress, "https://dev.azure.com/example/_workitems/edit/");
+        var searchedDebt = await ReadFragment("/feature-flags?handler=Debt&demanda=OPERACOES&board=operations&responsavel=Bruno");
+        Assert.Contains("data-demand-name=\"OPERACOES\"", searchedDebt);
+        Assert.Contains("#516", searchedDebt);
+        Assert.DoesNotContain("#630", searchedDebt);
         var technology = await ReadFragment("/tecnologia?handler=Data&Repositorio=commerce&Repositorio=removed");
         Assert.Contains("aria-label=\"net10.0\"", technology);
         Assert.Contains("21.2.4", technology);
