@@ -122,6 +122,7 @@ public sealed class BackgroundMetrics(IServiceScopeFactory scopes, IMemoryCache 
             var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
             Dashboard(new(today.AddDays(-29), today, Granularity.Day, new HashSet<string>()));
             FeatureFlags();
+            Technology();
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 

@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 
 namespace Dashboard.Pages;
 
+public sealed record RepositoryFilterPayload(string[]? Repositories);
+
 internal static class SnapshotResponse
 {
     public static IActionResult? Status<T>(PageModel page, Snapshot<T> snapshot, string? version) where T : class
